@@ -60,11 +60,13 @@ export const RelayReport = ({
           <summary className="cursor-pointer uppercase tracking-[0.14em] hover:text-ink">
             {refused.length} refused
           </summary>
-          <ul className="mt-2 space-y-1">
+          <ul className="mt-2 grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-x-3 gap-y-1">
             {refused.map((result) => (
-              <li key={result.relay} className="flex flex-wrap gap-x-3">
-                <span className="min-w-44">{hostOf(result.relay)}</span>
-                <span>{result.message}</span>
+              <li key={result.relay} className="col-span-2 grid grid-cols-subgrid">
+                <span title={result.relay} className="truncate">
+                  {hostOf(result.relay)}
+                </span>
+                <span className="wrap-anywhere">{result.message}</span>
               </li>
             ))}
           </ul>
