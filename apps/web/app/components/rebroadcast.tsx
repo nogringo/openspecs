@@ -14,7 +14,8 @@ const read = async (url: string): Promise<NostrEvent> => {
 /**
  * Republishing needs no key: the event was signed by its author long ago, and
  * every relay checks that signature itself. So this asks for no account, keeps
- * no session, and works the same in a private window.
+ * no session, and works the same in a private window. A reader who is signed in
+ * can still be asked who they are by a relay, like on any other write.
  */
 export const Rebroadcast = ({
   event,
@@ -39,8 +40,10 @@ export const Rebroadcast = ({
       const signed = typeof event === "string" ? await read(event) : event;
       const chosen = Array.isArray(relays) ? relays : await relays();
       setTargets(chosen);
-      const { publishTo } = await import("~/lib/publish");
-      await publishTo(signed, chosen, (result) => setResults((answered) => [...answered, result]));
+      const { publishAsReader } = await import("~/lib/publish");
+      await publishAsReader(signed, chosen, (result) =>
+        setResults((answered) => [...answered, result]),
+      );
       setState("done");
     } catch {
       setState("failed");

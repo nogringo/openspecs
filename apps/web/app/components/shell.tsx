@@ -5,6 +5,7 @@ import { startOutbox } from "~/lib/outbox";
 import { aboutPath, atomPath, newSpecPath, rssPath } from "~/lib/paths";
 import { Identity } from "./identity";
 import { Bell } from "./notifications/bell";
+import { ConsentBar } from "./relay-consent";
 import { SearchBox } from "./search-box";
 
 export const SOURCE_URL = "https://github.com/nogringo/openspecs";
@@ -130,6 +131,7 @@ export const Shell = ({
       </header>
       <div className="flex-1">{children}</div>
       <Footer />
+      <ConsentBar />
     </div>
   );
 };

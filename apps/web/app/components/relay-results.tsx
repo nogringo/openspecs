@@ -1,6 +1,7 @@
+import { useSyncExternalStore } from "react";
+import { consentState, serverConsentState, subscribeOutbox } from "~/lib/outbox";
 import type { RelayResult } from "~/lib/publish";
-
-const hostOf = (relay: string): string => relay.replace(/^wss?:\/\//, "").replace(/\/$/, "");
+import { ConsentQuestion, hostOf, useClaim } from "./relay-consent";
 
 /**
  * One square per relay, filled as its answer arrives. The same blocks the key
@@ -33,6 +34,10 @@ export const Squares = ({ relays, results }: { relays: string[]; results: RelayR
  * What every write in this app reports with, so publishing a comment says what
  * it did in the same words as republishing a document. The refusals are the only
  * part worth reading, and only if asked for.
+ *
+ * A relay that asked who is writing is asked about here, outside the fold, and
+ * counts as unanswered until the reader and their signer have said and the
+ * relay has answered.
  */
 export const RelayReport = ({
   relays,
@@ -43,17 +48,45 @@ export const RelayReport = ({
   results: RelayResult[];
   done: boolean;
 }) => {
-  const accepted = results.filter((result) => result.accepted);
-  const refused = results.filter((result) => !result.accepted);
+  const consent = useSyncExternalStore(subscribeOutbox, consentState, serverConsentState);
+
+  const asking: string[] = [];
+  const settled: RelayResult[] = [];
+  for (const result of results) {
+    if (result.waitsFor === undefined) {
+      settled.push(result);
+      continue;
+    }
+    if (consent.asking.includes(result.relay)) {
+      asking.push(result.relay);
+      continue;
+    }
+    if (consent.signing.includes(result.relay)) continue;
+    settled.push(
+      consent.answered.get(result.relay) ?? {
+        relay: result.relay,
+        accepted: false,
+        message: result.message,
+      },
+    );
+  }
+  useClaim(asking);
+
+  const accepted = settled.filter((result) => result.accepted);
+  const refused = settled.filter((result) => !result.accepted);
 
   return (
     <div className="space-y-2">
-      <Squares relays={relays} results={results} />
+      <Squares relays={relays} results={settled} />
       <p aria-live="polite" className="text-muted">
         {done
           ? `Accepted by ${accepted.length} of ${relays.length} relays`
           : `${results.length} of ${relays.length} relays answered`}
       </p>
+
+      {asking.map((relay) => (
+        <ConsentQuestion key={relay} relay={relay} />
+      ))}
 
       {done && refused.length > 0 && (
         <details className="normal-case tracking-normal text-muted">

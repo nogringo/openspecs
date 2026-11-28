@@ -9,9 +9,11 @@ import {
 } from "@openspecs/nostr";
 import { useOutletContext } from "react-router";
 import { Gate, usePublished } from "~/components/settings/published";
+import { RelayAnswers } from "~/components/settings/relay-answers";
 import { RelayList } from "~/components/settings/relay-list";
 import { ServerList } from "~/components/settings/server-list";
 import { PAGE_HEADERS } from "~/lib/http";
+import { forgetOwnRelays } from "~/lib/relay-trust";
 import type { Own } from "../settings";
 import type { Route } from "./+types/relays";
 
@@ -62,6 +64,7 @@ export default function RelaySettings() {
     // Or every comment written after this one is sent to the relays that were
     // replaced, which is what the cache still holds.
     clearRelayListCache();
+    forgetOwnRelays();
   };
 
   const serversSaved = (servers: string[]) => {
@@ -92,6 +95,7 @@ export default function RelaySettings() {
             missing={value.serversMissing}
             onSaved={serversSaved}
           />
+          <RelayAnswers me={me} />
         </div>
       )}
     </Gate>

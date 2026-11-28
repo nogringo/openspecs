@@ -1,9 +1,32 @@
 import type { NostrEvent } from "@openspecs/nostr";
+import type { SimplePool } from "nostr-tools/pool";
 import { withClientTag } from "./client-tag";
+import { asReader } from "./relay-trust";
 import { sessionState, signer } from "./session";
 import { SessionMismatch } from "./signer";
 
-export type RelayResult = { relay: string; accepted: boolean; message: string };
+export type RelayResult = {
+  relay: string;
+  accepted: boolean;
+  message: string;
+  /**
+   * The relay asked who is writing and the outbox holds the event for it now,
+   * until the reader says whether to tell it, or until their signer answers.
+   */
+  waitsFor?: "reader" | "signer";
+};
+
+/** The kind 22242 a relay's challenge is answered with. */
+export type AuthDraft = { kind: number; created_at: number; tags: string[][]; content: string };
+
+export type SignAuth = (draft: AuthDraft) => Promise<NostrEvent>;
+
+/**
+ * What to do about a relay that answered `auth-required`: sign its challenge
+ * here, leave it to the reader ("ask") or to the outbox's signer ("later"), or
+ * stay unnamed (null).
+ */
+export type Authenticate = (relay: string) => Promise<SignAuth | "ask" | "later" | null>;
 
 /** A relay that never answers must not leave the report unfinished. */
 const TIMEOUT_MS = 8000;
@@ -11,13 +34,17 @@ const TIMEOUT_MS = 8000;
 export const NO_ANSWER = "no answer";
 export const NOT_REACHED = "not reached";
 
-const withTimeout = (work: Promise<string>): Promise<string> =>
-  Promise.race([
+export const AUTH_REQUIRED = "auth-required:";
+
+const withTimeout = (work: Promise<string>): Promise<string> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
     work,
     new Promise<string>((_, reject) => {
-      setTimeout(() => reject(new Error(NO_ANSWER)), TIMEOUT_MS);
+      timer = setTimeout(() => reject(new Error(NO_ANSWER)), TIMEOUT_MS);
     }),
-  ]);
+  ]).finally(() => clearTimeout(timer));
+};
 
 const said = (value: unknown, fallback: string): string => {
   const text = value instanceof Error ? value.message : String(value ?? "");
@@ -63,16 +90,17 @@ export const transient = (result: RelayResult): boolean =>
  *
  * A pool of its own, destroyed when the last relay has answered: publishing is a
  * burst to a set of relays chosen for this one event, not a subscription anybody
- * keeps.
+ * keeps. Unless the caller lends one, to send several events down a socket that
+ * has already said who it is.
  */
 export const publishTo = async (
   event: unknown,
   relays: string[],
   onResult?: (result: RelayResult) => void,
+  { authenticate, pool: lent }: { authenticate?: Authenticate; pool?: SimplePool } = {},
 ): Promise<RelayResult[]> => {
   if (relays.length === 0) return [];
-  const { SimplePool } = await import("nostr-tools/pool");
-  const pool = new SimplePool();
+  const pool = lent ?? (await openPool());
   const results: RelayResult[] = [];
 
   const record = (result: RelayResult) => {
@@ -83,17 +111,78 @@ export const publishTo = async (
   try {
     await Promise.all(
       // biome-ignore lint/suspicious/noExplicitAny: the event is served as JSON and checked by each relay
-      pool.publish(relays, event as any).map((publishing, index) =>
-        withTimeout(publishing).then(
-          (value) => record(toResult(relays[index] ?? "", { status: "fulfilled", value })),
-          (reason) => record(toResult(relays[index] ?? "", { status: "rejected", reason })),
-        ),
-      ),
+      pool.publish(relays, event as any).map(async (publishing, index) => {
+        const relay = relays[index] ?? "";
+        const first = await settle(relay, publishing);
+        record(
+          authenticate !== undefined && !first.accepted && first.message.startsWith(AUTH_REQUIRED)
+            ? await withAuth(pool, relay, event, first, authenticate)
+            : first,
+        );
+      }),
     );
   } finally {
-    pool.destroy();
+    if (lent === undefined) pool.destroy();
   }
   return results;
+};
+
+export const openPool = async (): Promise<SimplePool> =>
+  new (await import("nostr-tools/pool")).SimplePool();
+
+const settle = (relay: string, work: Promise<string>): Promise<RelayResult> =>
+  withTimeout(work).then(
+    (value) => toResult(relay, { status: "fulfilled", value }),
+    (reason) => toResult(relay, { status: "rejected", reason }),
+  );
+
+/**
+ * NIP-42: the challenge holds for the connection it came on, so the AUTH and
+ * the second try reuse the socket that was refused. A signer that refuses
+ * leaves nostr-tools' `auth` pending for good (it logs and never settles), hence
+ * the race against a rejection of our own. Nothing times the signer: somebody
+ * reading what they are about to sign takes as long as they take.
+ */
+const withAuth = async (
+  pool: SimplePool,
+  relay: string,
+  event: unknown,
+  refusal: RelayResult,
+  authenticate: Authenticate,
+): Promise<RelayResult> => {
+  const answer = await authenticate(relay).catch(() => null);
+  if (answer === "ask") return { ...refusal, waitsFor: "reader" };
+  if (answer === "later") return { ...refusal, waitsFor: "signer" };
+  if (answer === null) return refusal;
+
+  let declined = false;
+  let decline = () => {};
+  const declining = new Promise<never>((_, reject) => {
+    decline = () => {
+      declined = true;
+      reject(new Error(refusal.message));
+    };
+  });
+
+  try {
+    const connection = await pool.ensureRelay(relay);
+    await Promise.race([
+      connection.auth(async (draft) => {
+        try {
+          // biome-ignore lint/suspicious/noExplicitAny: nostr-tools wants its own branded event type
+          return (await answer(draft)) as any;
+        } catch (reason) {
+          decline();
+          throw reason;
+        }
+      }),
+      declining,
+    ]);
+    // biome-ignore lint/suspicious/noExplicitAny: as above, checked by the relay
+    return await settle(relay, connection.publish(event as any));
+  } catch (reason) {
+    return declined ? refusal : toResult(relay, { status: "rejected", reason });
+  }
 };
 
 export type Draft = {
@@ -146,8 +235,33 @@ export const signAndPublish = async (
   onResult?: (result: RelayResult) => void,
 ): Promise<PublishReport> => {
   const [event, targets] = await Promise.all([signDraft(draft), relays]);
-  const results = await publishTo(event, targets, onResult);
+  const results = await publishAsReader(event, targets, onResult);
   return { event, results, accepted: results.filter((result) => result.accepted).length };
+};
+
+/**
+ * A relay that asks who is writing is handed to the outbox, which asks the
+ * reader about it or has their signer answer it. Either can take as long as it
+ * takes, so neither is waited for here: the report finishes, and learns the
+ * rest from the outbox. Handed over before the result goes on, so whoever shows
+ * it already finds the relay waiting.
+ */
+export const publishAsReader = async (
+  event: NostrEvent,
+  relays: string[],
+  onResult?: (result: RelayResult) => void,
+): Promise<RelayResult[]> => {
+  // Imported late: the outbox delivers through this module.
+  const { handOver } = await import("./outbox");
+  return publishTo(
+    event,
+    relays,
+    (result) => {
+      if (result.waitsFor !== undefined) handOver(event, result.relay, result.waitsFor);
+      onResult?.(result);
+    },
+    { authenticate: asReader() },
+  );
 };
 
 /**
@@ -157,6 +271,9 @@ export const signAndPublish = async (
  * is what it is worth to a relay weighing who said it. The session is not
  * consulted, so this works for a reader who has no key at all. The client tag
  * follows the same setting as everything else this browser signs.
+ *
+ * A relay that asks who is writing is told, by the same key: it learns nothing
+ * the event does not already say, so there is nobody to ask first.
  */
 export const publishAnonymously = async (
   draft: Draft,
@@ -164,15 +281,16 @@ export const publishAnonymously = async (
   onResult?: (result: RelayResult) => void,
 ): Promise<PublishReport> => {
   const { finalizeEvent, generateSecretKey } = await import("nostr-tools/pure");
-  const event = finalizeEvent(
-    {
-      kind: draft.kind,
-      content: draft.content,
-      tags: withClientTag(draft.tags),
-      created_at: draft.created_at ?? Math.floor(Date.now() / 1000),
-    },
-    generateSecretKey(),
-  ) as NostrEvent;
-  const results = await publishTo(event, await relays, onResult);
+  const secret = generateSecretKey();
+  const sign = (template: AuthDraft) => finalizeEvent(template, secret) as NostrEvent;
+  const event = sign({
+    kind: draft.kind,
+    content: draft.content,
+    tags: withClientTag(draft.tags),
+    created_at: draft.created_at ?? Math.floor(Date.now() / 1000),
+  });
+  const results = await publishTo(event, await relays, onResult, {
+    authenticate: async () => async (template) => sign(template),
+  });
   return { event, results, accepted: results.filter((result) => result.accepted).length };
 };

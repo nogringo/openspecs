@@ -1,7 +1,7 @@
 import { generateSecretKey, getPublicKey, verifyEvent } from "nostr-tools/pure";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const pool = vi.hoisted(() => ({ publish: vi.fn(), destroy: vi.fn() }));
+const pool = vi.hoisted(() => ({ publish: vi.fn(), destroy: vi.fn(), ensureRelay: vi.fn() }));
 vi.mock("nostr-tools/pool", () => ({
   // Not an arrow: `new` on one throws, and this is constructed.
   SimplePool: function SimplePool() {
@@ -12,8 +12,25 @@ vi.mock("nostr-tools/pool", () => ({
 const session = vi.hoisted(() => ({ signer: vi.fn(), sessionState: vi.fn() }));
 vi.mock("./session", () => session);
 
+const trust = vi.hoisted(() => ({
+  asReader: vi.fn(),
+  rememberAnswer: vi.fn(),
+  sessionAuth: vi.fn(),
+}));
+vi.mock("./relay-trust", () => trust);
+
+import type { NostrEvent } from "@openspecs/nostr";
 import { setNamesClient } from "./client-tag";
-import { NOT_REACHED, publishAnonymously, publishTo, signAndPublish, toResult } from "./publish";
+import { clearOutbox, consentState, pendingParcels } from "./outbox";
+import {
+  type AuthDraft,
+  NOT_REACHED,
+  publishAnonymously,
+  publishAsReader,
+  publishTo,
+  signAndPublish,
+  toResult,
+} from "./publish";
 import { SessionMismatch, SessionMissing } from "./signer";
 import { keySigner } from "./signer-key";
 
@@ -34,10 +51,15 @@ beforeEach(() => {
   session.signer.mockResolvedValue(keySigner(secret));
   session.sessionState.mockReturnValue({ pubkey });
 
+  trust.asReader.mockReset();
+  pool.ensureRelay.mockReset();
   setNamesClient(false);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  clearOutbox();
+});
 
 describe("toResult", () => {
   it("reports an acceptance, worded even when the relay says nothing", () => {
@@ -242,5 +264,172 @@ describe("signAndPublish", () => {
 
     await expect(signAndPublish(DRAFT, RELAYS)).rejects.toBeInstanceOf(SessionMismatch);
     expect(pool.publish).not.toHaveBeenCalled();
+  });
+});
+
+describe("NIP-42", () => {
+  const REFUSAL = "auth-required: members only";
+  const CHALLENGE: AuthDraft = {
+    kind: 22242,
+    created_at: 1_700_000_000,
+    tags: [
+      ["relay", RELAY],
+      ["challenge", "abc"],
+    ],
+    content: "",
+  };
+
+  /** The relay `ensureRelay` hands back: the one socket the refusal came on. */
+  let connection: { auth: ReturnType<typeof vi.fn>; publish: ReturnType<typeof vi.fn> };
+  let told: NostrEvent[];
+
+  beforeEach(() => {
+    told = [];
+    connection = { auth: vi.fn(), publish: vi.fn().mockResolvedValue("") };
+    pool.ensureRelay.mockResolvedValue(connection);
+    pool.publish.mockImplementation((relays: string[]) =>
+      relays.map(() => Promise.reject(new Error(REFUSAL))),
+    );
+    // As nostr-tools does it: a signer that throws is logged, and `auth` never settles.
+    connection.auth.mockImplementation(async (sign: (draft: AuthDraft) => Promise<NostrEvent>) => {
+      let signed: NostrEvent;
+      try {
+        signed = await sign(CHALLENGE);
+      } catch {
+        return new Promise<string>(() => {});
+      }
+      told.push(signed);
+      return "";
+    });
+  });
+
+  const signWith = (key: Uint8Array) => ({
+    authenticate: async () => (draft: AuthDraft) => keySigner(key).signEvent(draft),
+  });
+
+  it("leaves the refusal alone when nothing may answer for the reader", async () => {
+    const [result] = await publishTo({ id: "x" }, [RELAY]);
+    expect(result).toEqual({ relay: RELAY, accepted: false, message: REFUSAL });
+    expect(pool.ensureRelay).not.toHaveBeenCalled();
+  });
+
+  it("answers the challenge and sends again down the same socket", async () => {
+    const event = { id: "x" };
+    const [result] = await publishTo(event, [RELAY], undefined, signWith(secret));
+
+    expect(result).toMatchObject({ relay: RELAY, accepted: true });
+    expect(told).toHaveLength(1);
+    expect(told[0]).toMatchObject({ kind: 22242, pubkey, tags: CHALLENGE.tags });
+    expect(verifyEvent(told[0] as NostrEvent)).toBe(true);
+    expect(connection.publish).toHaveBeenCalledWith(event);
+  });
+
+  it("gives the signer as long as its owner takes", async () => {
+    const signed = await keySigner(secret).signEvent(CHALLENGE);
+    vi.useFakeTimers();
+    try {
+      const slow = () =>
+        new Promise<NostrEvent>((resolve) => setTimeout(() => resolve(signed), 10 * 60_000));
+      const publishing = publishTo({ id: "x" }, [RELAY], undefined, {
+        authenticate: async () => slow,
+      });
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+      expect(await publishing).toEqual([{ relay: RELAY, accepted: true, message: "accepted" }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a trusted relay to the outbox's signer instead of waiting on it here", async () => {
+    const [result] = await publishTo({ id: "x" }, [RELAY], undefined, {
+      authenticate: async () => "later",
+    });
+
+    expect(result).toEqual({ relay: RELAY, accepted: false, message: REFUSAL, waitsFor: "signer" });
+    expect(connection.auth).not.toHaveBeenCalled();
+  });
+
+  it("signs nothing for a relay the reader was never asked about, and says so", async () => {
+    const [result] = await publishTo({ id: "x" }, [RELAY], undefined, {
+      authenticate: async () => "ask",
+    });
+
+    expect(result).toEqual({ relay: RELAY, accepted: false, message: REFUSAL, waitsFor: "reader" });
+    expect(connection.auth).not.toHaveBeenCalled();
+  });
+
+  it("signs nothing for a relay the reader turned down", async () => {
+    const [result] = await publishTo({ id: "x" }, [RELAY], undefined, {
+      authenticate: async () => null,
+    });
+
+    expect(result).toEqual({ relay: RELAY, accepted: false, message: REFUSAL });
+    expect(connection.auth).not.toHaveBeenCalled();
+  });
+
+  it("does not wait on a signer that says no", async () => {
+    const [result] = await publishTo({ id: "x" }, [RELAY], undefined, {
+      authenticate: async () => async () => {
+        throw new Error("user rejected");
+      },
+    });
+
+    expect(result).toEqual({ relay: RELAY, accepted: false, message: REFUSAL });
+    expect(connection.publish).not.toHaveBeenCalled();
+  });
+
+  it("reports what the relay says when the name it was given is not enough", async () => {
+    connection.auth.mockRejectedValue(new Error("restricted: not a member"));
+    const [result] = await publishTo({ id: "x" }, [RELAY], undefined, signWith(secret));
+
+    expect(result).toEqual({ relay: RELAY, accepted: false, message: "restricted: not a member" });
+    expect(connection.publish).not.toHaveBeenCalled();
+  });
+
+  it("leaves a lent socket open for the next event", async () => {
+    // biome-ignore lint/suspicious/noExplicitAny: the mocked pool stands in for a SimplePool
+    await publishTo({ id: "x" }, [RELAY], undefined, { ...signWith(secret), pool: pool as any });
+    expect(pool.destroy).not.toHaveBeenCalled();
+  });
+
+  it("answers for an anonymous event with the key that signed it", async () => {
+    const report = await publishAnonymously(DRAFT, [RELAY]);
+
+    expect(report.accepted).toBe(1);
+    expect(told[0]?.pubkey).toBe(report.event.pubkey);
+    expect(told[0]?.pubkey).not.toBe(pubkey);
+    expect(session.signer).not.toHaveBeenCalled();
+  });
+
+  it("keeps the event in the outbox for a relay waiting on the reader", async () => {
+    trust.asReader.mockReturnValue(async () => "ask");
+    const event = (await signAndPublish(DRAFT, [RELAY])).event;
+
+    expect(consentState()).toMatchObject({ asking: [RELAY], signing: [] });
+    expect(pendingParcels()).toEqual([
+      { event, relays: [], since: expect.any(Number), waiting: [RELAY] },
+    ]);
+  });
+
+  it("keeps the event in the outbox for a relay waiting on the signer", async () => {
+    trust.asReader.mockReturnValue(async () => "later");
+    const report = await signAndPublish(DRAFT, [RELAY]);
+
+    expect(report.accepted).toBe(0);
+    expect(consentState()).toMatchObject({ asking: [], signing: [RELAY] });
+    expect(pendingParcels()).toEqual([
+      { event: report.event, relays: [], since: expect.any(Number), signing: [RELAY] },
+    ]);
+  });
+
+  it("hands the relay over before anybody is told the result", async () => {
+    trust.asReader.mockReturnValue(async () => "ask");
+    const event = await keySigner(secret).signEvent({ ...DRAFT, created_at: 1_700_000_000 });
+    let asking: string[] = [];
+    await publishAsReader(event, [RELAY], () => {
+      asking = consentState().asking;
+    });
+    expect(asking).toEqual([RELAY]);
   });
 });
