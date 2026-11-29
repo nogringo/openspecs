@@ -8,3 +8,6 @@ dist/
 .env
 .env.*
 !.env.example
+
+# Development database, created by the web app when no DATABASE_URL is set
+.data/

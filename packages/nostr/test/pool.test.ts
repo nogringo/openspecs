@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { relaySet, relayUrl } from "../src/pool";
+import type { SimplePool } from "nostr-tools/pool";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { NostrEvent } from "../src/event";
+import { onRelayEvents, queryRelays, relaySet, relayUrl } from "../src/pool";
 
 describe("relaySet", () => {
   it("names a relay once, however it was spelled", () => {
@@ -43,5 +45,35 @@ describe("relayUrl", () => {
     expect(relayUrl("")).toBeNull();
     expect(relayUrl("   ")).toBeNull();
     expect(relayUrl("not a relay")).toBeNull();
+  });
+});
+
+describe("onRelayEvents", () => {
+  const event = { id: "a".repeat(64), kind: 1 } as NostrEvent;
+  const answering = (events: NostrEvent[]) =>
+    ({ querySync: async () => events }) as unknown as SimplePool;
+
+  afterEach(() => onRelayEvents(null));
+
+  it("hands over what the relays answered, as they answered it", async () => {
+    const listener = vi.fn();
+    onRelayEvents(listener);
+
+    const found = await queryRelays(
+      ["wss://a.example"],
+      { kinds: [1] },
+      { pool: answering([event]) },
+    );
+    expect(found).toEqual([event]);
+    expect(listener).toHaveBeenCalledWith([event]);
+  });
+
+  it("stays quiet when the relays had nothing, or were never asked", async () => {
+    const listener = vi.fn();
+    onRelayEvents(listener);
+
+    await queryRelays(["wss://a.example"], { kinds: [1] }, { pool: answering([]) });
+    await queryRelays([], { kinds: [1] }, { pool: answering([event]) });
+    expect(listener).not.toHaveBeenCalled();
   });
 });

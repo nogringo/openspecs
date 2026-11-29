@@ -1,7 +1,7 @@
 import { createMockRelay, type MockRelay } from "nostr-mock-relay";
 import { finalizeEvent, generateSecretKey } from "nostr-tools/pure";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Cursors, syncSpecs } from "../src/corpus";
+import { type Cursors, fetchSpecDeletions, syncSpecs } from "../src/corpus";
 import { SPEC_KIND } from "../src/event";
 import { relaySet } from "../src/pool";
 import type { Spec } from "../src/spec";
@@ -166,5 +166,48 @@ describe("syncSpecs", () => {
     });
 
     expect(cursors[goneKey]?.newestAt).toBe(NEWEST);
+  });
+});
+
+describe("fetchSpecDeletions", () => {
+  const request = (tags: string[][], createdAt = 1_700_000_100) =>
+    finalizeEvent({ kind: 5, created_at: createdAt, tags, content: "" }, secretKey);
+
+  it("finds a request by its `k`, and one carrying none by the address it names", async () => {
+    const tagged = request([
+      ["a", "30817:abc:tagged"],
+      ["k", String(SPEC_KIND)],
+    ]);
+    const bare = request([["a", "30817:abc:bare"]]);
+    const elsewhere = request([["e", "f".repeat(64)]]);
+    const relay = await startRelay([]);
+    relay.seed([tagged, bare, elsewhere]);
+
+    try {
+      const byKind = await fetchSpecDeletions({ relays: [relay.url ?? ""] });
+      expect(byKind.map((event) => event.id)).toEqual([tagged.id]);
+
+      const both = await fetchSpecDeletions({
+        relays: [relay.url ?? ""],
+        coordinates: ["30817:abc:bare"],
+      });
+      expect(both.map((event) => event.id).sort()).toEqual([tagged.id, bare.id].sort());
+    } finally {
+      await relay.stop();
+    }
+  });
+
+  it("asks only for what came since", async () => {
+    const old = request([["k", String(SPEC_KIND)]], 1_700_000_000);
+    const recent = request([["k", String(SPEC_KIND)]], 1_700_000_500);
+    const relay = await startRelay([]);
+    relay.seed([old, recent]);
+
+    try {
+      const found = await fetchSpecDeletions({ relays: [relay.url ?? ""], since: 1_700_000_200 });
+      expect(found.map((event) => event.id)).toEqual([recent.id]);
+    } finally {
+      await relay.stop();
+    }
   });
 });

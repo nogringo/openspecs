@@ -38,6 +38,8 @@ export {
 } from "./blossom";
 export {
   type Cursors,
+  type DeletionQuery,
+  fetchSpecDeletions,
   type RelayCursor,
   type SyncOptions,
   type SyncResult,
@@ -206,7 +208,9 @@ export {
 } from "./notifications";
 export {
   closeRelayPool,
+  onRelayEvents,
   queryRelays,
+  type RelayEventsListener,
   type RelayOptions,
   relayPool,
   relaySet,

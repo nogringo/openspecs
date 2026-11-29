@@ -65,7 +65,9 @@ export const loadSpec = (pubkey: string, identifier: string): Promise<CachedSpec
   return cache.get(key, async () => {
     const fetched = await fetchSpec({ pubkey, identifier });
     const held = corpus.spec(pubkey, identifier);
-    const [spec] = latestByCoordinate([fetched, held].filter((one) => one != null));
+    const [spec] = latestByCoordinate(
+      [fetched, held].filter((one): one is Spec => one != null && !corpus.withdrawn(one)),
+    );
     return spec === undefined ? null : render(spec);
   });
 };
@@ -150,7 +152,7 @@ export const loadSpecs = (filter: SpecFilter = {}, limit = 30): Promise<SpecCard
       ...(filter.author ? { authors: [filter.author] } : {}),
     });
     return specs
-      .filter((spec) => !spec.isEmpty)
+      .filter((spec) => !spec.isEmpty && !corpus.withdrawn(spec))
       .slice(0, limit)
       .map(toCard);
   });

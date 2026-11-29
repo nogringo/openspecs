@@ -1,4 +1,5 @@
 import {
+  type NostrEvent,
   parseSpec,
   SPEC_KIND,
   type Spec,
@@ -36,6 +37,25 @@ const resultOf = (specs: Spec[]): SyncResult => ({
   cursors: { "wss://relay.example": { newestAt: 1, exhausted: true } },
 });
 
+/** No database and no deletion requests, unless a test hands some over. */
+const offline = { stored: async () => [], deletions: async () => [] };
+
+const deletionOf = (pubkey: string, identifier: string, createdAt: number): NostrEvent => {
+  ids += 1;
+  return {
+    id: ids.toString(16).padStart(64, "0"),
+    pubkey,
+    created_at: createdAt,
+    kind: 5,
+    tags: [
+      ["a", `${SPEC_KIND}:${pubkey}:${identifier}`],
+      ["k", String(SPEC_KIND)],
+    ],
+    content: "",
+    sig: "b".repeat(128),
+  };
+};
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -50,7 +70,7 @@ describe("createCorpus", () => {
           release = () => resolve(resultOf([specOf(ALICE, "nip-01", 1)]));
         }),
     );
-    const corpus = createCorpus({ sync, warm: () => {} });
+    const corpus = createCorpus({ ...offline, sync, warm: () => {} });
 
     const walked = corpus.start();
     expect(corpus.spec(ALICE, "nip-01")?.identifier).toBe("nip-01");
@@ -65,7 +85,7 @@ describe("createCorpus", () => {
     const sync = vi.fn(async () =>
       resultOf([specOf(ALICE, "nip-01", 2, ""), specOf(ALICE, "nip-01", 1)]),
     );
-    const corpus = createCorpus({ sync, warm: () => {} });
+    const corpus = createCorpus({ ...offline, sync, warm: () => {} });
 
     await corpus.start();
     expect(corpus.spec(ALICE, "nip-01")?.isEmpty).toBe(true);
@@ -77,7 +97,7 @@ describe("createCorpus", () => {
       .fn<(options: SyncOptions) => Promise<SyncResult>>()
       .mockResolvedValueOnce(resultOf([specOf(ALICE, "nip-01", 1)]))
       .mockResolvedValue(resultOf([specOf(BOB, "nip-02", 2)]));
-    const corpus = createCorpus({ sync, warm: () => {}, refreshMs: 1000 });
+    const corpus = createCorpus({ ...offline, sync, warm: () => {}, refreshMs: 1000 });
 
     await corpus.start();
     await vi.advanceTimersByTimeAsync(1000);
@@ -101,7 +121,7 @@ describe("createCorpus", () => {
             release = () => resolve(resultOf([]));
           }),
       );
-    const corpus = createCorpus({ sync, warm: () => {}, refreshMs: 1000 });
+    const corpus = createCorpus({ ...offline, sync, warm: () => {}, refreshMs: 1000 });
 
     await corpus.start();
     await vi.advanceTimersByTimeAsync(3000);
@@ -120,7 +140,7 @@ describe("createCorpus", () => {
     const sync = vi.fn(async () =>
       resultOf([specOf(ALICE, "nip-01", 1), specOf(ALICE, "nip-02", 1), specOf(BOB, "x", 1)]),
     );
-    const corpus = createCorpus({ sync, warm });
+    const corpus = createCorpus({ ...offline, sync, warm });
 
     await corpus.start();
     expect(warm).toHaveBeenCalledWith([ALICE, BOB]);
@@ -132,7 +152,7 @@ describe("createCorpus", () => {
       .fn<(options: SyncOptions) => Promise<SyncResult>>()
       .mockResolvedValueOnce(resultOf([]))
       .mockImplementation(() => new Promise<SyncResult>(() => {}));
-    const corpus = createCorpus({ sync, warm: () => {}, refreshMs: 1000 });
+    const corpus = createCorpus({ ...offline, sync, warm: () => {}, refreshMs: 1000 });
 
     await corpus.start();
     await vi.advanceTimersByTimeAsync(1000);
@@ -142,11 +162,132 @@ describe("createCorpus", () => {
 
   it("starts once, however often it is asked to", async () => {
     const sync = vi.fn(async () => resultOf([]));
-    const corpus = createCorpus({ sync, warm: () => {} });
+    const corpus = createCorpus({ ...offline, sync, warm: () => {} });
 
     await Promise.all([corpus.start(), corpus.start()]);
     await corpus.start();
     expect(sync).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("createCorpus, with a database", () => {
+  it("starts from what the database kept, before any relay answers", async () => {
+    const sync = vi.fn(() => new Promise<SyncResult>(() => {}));
+    const corpus = createCorpus({
+      ...offline,
+      sync,
+      warm: () => {},
+      stored: async () => [specOf(ALICE, "nip-01", 1).event],
+    });
+
+    await corpus.start();
+    expect(corpus.specs()?.map((spec) => spec.identifier)).toEqual(["nip-01"]);
+  });
+
+  it("waits for the walk when the database kept nothing", async () => {
+    let release: () => void = () => {};
+    const sync = vi.fn(
+      () =>
+        new Promise<SyncResult>((resolve) => {
+          release = () => resolve(resultOf([specOf(ALICE, "nip-01", 1)]));
+        }),
+    );
+    const corpus = createCorpus({ ...offline, sync, warm: () => {} });
+
+    const started = corpus.start();
+    await Promise.resolve();
+    expect(corpus.specs()).toBeUndefined();
+    release();
+    await started;
+    expect(corpus.specs()).toHaveLength(1);
+  });
+
+  it("keeps the newer revision, whichever of the two arrives first", async () => {
+    const corpus = createCorpus({
+      ...offline,
+      sync: async () => resultOf([specOf(ALICE, "nip-01", 2, "Walked.")]),
+      warm: () => {},
+      stored: async () => [specOf(ALICE, "nip-01", 1, "Stored.").event],
+    });
+
+    await corpus.start();
+    await vi.waitFor(() => expect(corpus.spec(ALICE, "nip-01")?.event.content).toBe("Walked."));
+  });
+});
+
+describe("createCorpus, with deletion requests", () => {
+  it("drops a document its author asked to delete, and keeps it out", async () => {
+    vi.useFakeTimers();
+    const sync = vi
+      .fn<(options: SyncOptions) => Promise<SyncResult>>()
+      .mockResolvedValueOnce(resultOf([specOf(ALICE, "gone", 1), specOf(BOB, "kept", 1)]))
+      .mockResolvedValueOnce(resultOf([specOf(ALICE, "gone", 1)]));
+    const deletions = vi.fn(async () => [deletionOf(ALICE, "gone", 5)]);
+    const corpus = createCorpus({ ...offline, sync, deletions, warm: () => {}, refreshMs: 1000 });
+
+    await corpus.start();
+    expect(corpus.specs()?.map((spec) => spec.identifier)).toEqual(["kept"]);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(corpus.spec(ALICE, "gone")).toBeUndefined();
+  });
+
+  it("knows the requests the database kept before the relays are asked again", async () => {
+    const corpus = createCorpus({
+      ...offline,
+      sync: () => new Promise<SyncResult>(() => {}),
+      stored: async () => [specOf(BOB, "kept", 1).event, deletionOf(ALICE, "gone", 5)],
+      warm: () => {},
+    });
+
+    await corpus.start();
+    expect(corpus.withdrawn(specOf(ALICE, "gone", 1))).toBe(true);
+    expect(corpus.withdrawn(specOf(ALICE, "gone", 6))).toBe(false);
+  });
+
+  it("keeps a revision published after the request", async () => {
+    const corpus = createCorpus({
+      ...offline,
+      sync: async () => resultOf([specOf(ALICE, "back", 9)]),
+      deletions: async () => [deletionOf(ALICE, "back", 5)],
+      warm: () => {},
+    });
+
+    await corpus.start();
+    expect(corpus.spec(ALICE, "back")).toBeDefined();
+  });
+
+  it("ignores a request about somebody else's document", async () => {
+    const corpus = createCorpus({
+      ...offline,
+      sync: async () => resultOf([specOf(ALICE, "mine", 1)]),
+      deletions: async () => [{ ...deletionOf(ALICE, "mine", 5), pubkey: BOB }],
+      warm: () => {},
+    });
+
+    await corpus.start();
+    expect(corpus.spec(ALICE, "mine")).toBeDefined();
+  });
+
+  it("asks by coordinate the first time, then only for what came since", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000_000);
+    const deletions = vi.fn(async () => []);
+    const corpus = createCorpus({
+      ...offline,
+      sync: async () => resultOf([specOf(ALICE, "nip-01", 1)]),
+      deletions,
+      warm: () => {},
+      refreshMs: 1000,
+    });
+
+    await corpus.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(deletions).toHaveBeenNthCalledWith(1, {
+      since: undefined,
+      coordinates: [`${SPEC_KIND}:${ALICE}:nip-01`],
+    });
+    expect(deletions).toHaveBeenNthCalledWith(2, { since: 10_000 - 3600, coordinates: [] });
   });
 });
 

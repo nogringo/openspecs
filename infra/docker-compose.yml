@@ -6,6 +6,7 @@ services:
       NODE_ENV: production
       PORT: 3000
       OPENSPECS_PUBLIC_URL: ${OPENSPECS_PUBLIC_URL:-}
+      DATABASE_URL: postgres://openspecs:${OPENSPECS_DB_PASSWORD:?set OPENSPECS_DB_PASSWORD in .env}@db:5432/openspecs
     # Bound to loopback by default: this service has no TLS and no auth, so it
     # expects something in front of it. Set OPENSPECS_BIND to 0.0.0.0:3000 to
     # publish it, or drop the binding entirely and attach your proxy's network.
@@ -17,3 +18,35 @@ services:
       timeout: 5s
       start_period: 10s
       retries: 3
+    # The migrations run when the app starts, so it waits for a database that
+    # takes connections. Should the database fail later, the app keeps serving
+    # from the relays.
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Every event the app reads from a relay, kept: documents and their revisions,
+  # profiles, relay lists, discussions. No port is published, only the app talks
+  # to it.
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: openspecs
+      POSTGRES_PASSWORD: ${OPENSPECS_DB_PASSWORD:?set OPENSPECS_DB_PASSWORD in .env}
+      POSTGRES_DB: openspecs
+    # From 18 on, the image keeps its data below /var/lib/postgresql rather than
+    # in /var/lib/postgresql/data.
+    volumes:
+      - db_data:/var/lib/postgresql
+    # Over TCP: during its first start the image runs a server on the socket
+    # alone, which would pass for ready before the real one is up.
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "openspecs", "-d", "openspecs"]
+      interval: 5s
+      timeout: 5s
+      start_period: 30s
+      retries: 10
+
+volumes:
+  db_data:

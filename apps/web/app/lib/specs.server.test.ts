@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const nostr = vi.hoisted(() => ({ fetchSpec: vi.fn(), fetchSpecs: vi.fn() }));
-const held = vi.hoisted(() => ({ specs: [] as unknown[], read: true }));
+const held = vi.hoisted(() => ({ specs: [] as unknown[], read: true, withdrawn: [] as string[] }));
 
 vi.mock("@openspecs/nostr", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openspecs/nostr")>()),
@@ -20,6 +20,7 @@ vi.mock("./corpus.server", async (importOriginal) => {
           (spec) => spec.pubkey === pubkey && spec.identifier === identifier,
         ),
       specs: () => (held.read ? (held.specs as Held[]) : undefined),
+      withdrawn: (spec: Held) => held.withdrawn.includes(spec.identifier),
     },
   };
 });
@@ -61,6 +62,7 @@ afterEach(() => {
   nostr.fetchSpecs.mockReset();
   held.specs = [];
   held.read = true;
+  held.withdrawn = [];
 });
 
 describe("loadSpecs", () => {
@@ -142,6 +144,13 @@ describe("loadSpec", () => {
     await loadSpec(ALICE, "kept");
     await flush();
     await expect(loadSpec(ALICE, "kept")).resolves.not.toBeNull();
+  });
+
+  it("refuses a revision its author asked to delete, which a relay kept anyway", async () => {
+    held.withdrawn = ["gone"];
+    nostr.fetchSpec.mockResolvedValue(specOf(ALICE, "gone", 1));
+
+    expect(await loadSpec(ALICE, "gone")).toBeNull();
   });
 
   it("serves the newer revision of the two", async () => {

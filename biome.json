@@ -6,7 +6,14 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/build", "!**/.react-router", "!**/*.svg", "!**/test/fixtures"]
+    "includes": [
+      "**",
+      "!**/build",
+      "!**/.react-router",
+      "!**/*.svg",
+      "!**/test/fixtures",
+      "!**/drizzle/meta"
+    ]
   },
   "formatter": {
     "enabled": true,

@@ -110,14 +110,22 @@ Every push to `main` publishes a multi-architecture image to
 `ghcr.io/nogringo/openspecs/web`, but only after CI has started that image and read its
 response, so a container that does not boot or does not server render never ships.
 
-The compose file is a single service listening on loopback, with no proxy of its own, so
-it drops into whatever stack you already run:
+The compose file is the app listening on loopback, with no proxy of its own, so it drops
+into whatever stack you already run, and the Postgres it keeps relay events in. Set
+`OPENSPECS_DB_PASSWORD` in `.env` before the first start:
 
 ```sh
 cd infra
 cp .env.example .env
 docker compose up -d
 ```
+
+The database is what lets the server start from the documents it already knew, and keep
+the ones relays dropped. It is never what a page waits on: should it stop answering, the
+app reads the relays as it would without one. In development, with no `DATABASE_URL`, the
+app opens PGlite in `apps/web/.data/` instead, so nothing needs installing. After a change
+to `apps/web/app/lib/schema.server.ts`, `pnpm --filter @openspecs/web db:generate` writes
+the migration, which the app applies when it starts.
 
 Point your existing reverse proxy at `127.0.0.1:3000`, or set `OPENSPECS_BIND` to publish
 the port elsewhere. If the host has no proxy, an overlay adds Caddy with automatic TLS:

@@ -1,8 +1,10 @@
 import type { Filter } from "nostr-tools/filter";
 import { type NostrEvent, SPEC_KIND } from "./event";
+import { DELETION_KIND } from "./nip25";
 import { queryRelays, type RelayOptions, relaySet } from "./pool";
 import { latestByCoordinate, READ_RELAYS } from "./relay";
 import { parseSpec, type Spec } from "./spec";
+import { inChunks } from "./subscribe";
 
 /** What is known about one relay since the last synchronisation. */
 export type RelayCursor = {
@@ -113,4 +115,30 @@ export const syncSpecs = async (options: SyncOptions = {}): Promise<SyncResult> 
   });
 
   return { specs: latestByCoordinate(parseAll(events)), cursors };
+};
+
+export type DeletionQuery = RelayOptions & {
+  since?: number;
+  /** Asked for by `a` as well, for the requests that carry no `k`. */
+  coordinates?: string[];
+};
+
+/**
+ * The deletion requests aimed at documents, which a walk asking for documents
+ * never brings back. Asked for by `k`, which NIP-09 says a request SHOULD carry,
+ * and, when given, by the coordinates themselves, for the ones that do not.
+ */
+export const fetchSpecDeletions = async (options: DeletionQuery = {}): Promise<NostrEvent[]> => {
+  const relays = relaySet(options.relays ?? READ_RELAYS);
+  const since = options.since === undefined ? {} : { since: options.since };
+  const filters: Filter[] = [
+    { kinds: [DELETION_KIND], "#k": [String(SPEC_KIND)], ...since },
+    ...inChunks(options.coordinates ?? []).map((chunk) => ({
+      kinds: [DELETION_KIND],
+      "#a": chunk,
+      ...since,
+    })),
+  ];
+  const found = await Promise.all(filters.map((filter) => queryRelays(relays, filter, options)));
+  return found.flat().filter((event) => event.kind === DELETION_KIND);
 };

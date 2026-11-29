@@ -49,6 +49,18 @@ export const relayUrl = (typed: string): string | null => {
   return relaySet([url])[0] ?? null;
 };
 
+export type RelayEventsListener = (events: NostrEvent[]) => void;
+
+let listener: RelayEventsListener | null = null;
+
+/**
+ * Handed every event a relay answers a query with, once the pool has checked its
+ * signature. A server keeps them with this, a browser sets nothing.
+ */
+export const onRelayEvents = (next: RelayEventsListener | null): void => {
+  listener = next;
+};
+
 export const queryRelays = async (
   relays: string[],
   filter: Filter,
@@ -56,5 +68,9 @@ export const queryRelays = async (
 ): Promise<NostrEvent[]> => {
   if (relays.length === 0) return [];
   const pool = options.pool ?? relayPool();
-  return pool.querySync(relays, filter, { maxWait: options.timeoutMs ?? DEFAULT_TIMEOUT_MS });
+  const events = await pool.querySync(relays, filter, {
+    maxWait: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  });
+  if (events.length > 0) listener?.(events);
+  return events;
 };
