@@ -1,29 +1,20 @@
 import {
   COMMENT_KIND,
   type DiscussionPointer,
-  fetchDiscussionEvents,
   gatherDiscussion,
   type NostrEvent,
   toCoordinate,
 } from "@openspecs/nostr";
-import { createLoadCache, freshOrKept, withDeadline } from "./cache.server";
+import { withDeadline } from "./cache.server";
 import type { KnownDiscussion } from "./discussion";
 import { mentionedKeys } from "./mention";
 import { loadAuthors } from "./profile.server";
-import { FRESH_MS, STALE_MS } from "./specs.server";
 import { storedEvents } from "./store.server";
 
-/** Long enough for an answer that is usually already cached, short enough not to be felt. */
+/** Short enough not to be felt should the database stall. */
 const DEADLINE_MS = 1000;
 /** What is left of it for the names, which the browser can still fill in. */
 const MIN_AUTHORS_MS = 200;
-
-/**
- * Keyed on the revision, since its id is one of the things asked for. Served
- * stale while the relays are asked again behind it: the browser keeps the
- * conversation live from there, so a comment newer than this is a moment away.
- */
-const cache = createLoadCache<NostrEvent[]>({ max: 500, ttlMs: FRESH_MS, staleMs: STALE_MS });
 
 const keysOf = (events: NostrEvent[]): string[] => [
   ...new Set(
@@ -39,17 +30,10 @@ const storedDiscussion = (pointer: DiscussionPointer): Promise<NostrEvent[]> =>
     (await Promise.all(filters.map(storedEvents))).flat(),
   ).catch(() => []);
 
-const unionOf = (...found: NostrEvent[][]): NostrEvent[] => [
-  ...new Map(found.flat().map((event) => [event.id, event])).values(),
-];
-
 /**
- * The conversation about a document, read by this server's relay connections,
- * which are already open, rather than by the reader's, which are not, and joined
- * to what this server kept, which holds what a relay has since dropped. When the
- * relays take longer than the deadline, what was kept is served alone: the
- * browser reads the relays itself from there, and the work started here still
- * fills the cache for the next reader. Null when there is nothing to serve.
+ * The conversation about a document as this server kept it. The relays are read
+ * behind every page at once (`conversations.server`), never for one: the browser
+ * reads them itself once the page is up. Null when there is nothing to serve.
  */
 export const loadDiscussion = async (page: {
   pubkey: string;
@@ -58,20 +42,12 @@ export const loadDiscussion = async (page: {
 }): Promise<KnownDiscussion | null> => {
   const started = Date.now();
   const coordinate = toCoordinate(page);
-  const pointer = { coordinate, specEventId: page.eventId };
-  const kept = storedDiscussion(pointer);
-  const live = cache
-    .get(page.eventId, () => fetchDiscussionEvents(pointer))
-    .catch((): null => null);
-  const events = await freshOrKept(
-    Promise.all([live, kept]).then(([found, held]) =>
-      found === null && held.length === 0 ? null : unionOf(found ?? [], held),
-    ),
-    kept.then((held) => (held.length === 0 ? null : held)),
-    null,
+  const events = await withDeadline(
+    storedDiscussion({ coordinate, specEventId: page.eventId }),
+    [],
     DEADLINE_MS,
   );
-  if (events === null) return null;
+  if (events.length === 0) return null;
 
   const left = Math.max(MIN_AUTHORS_MS, DEADLINE_MS - (Date.now() - started));
   const authors = await withDeadline(loadAuthors(keysOf(events)), {}, left);

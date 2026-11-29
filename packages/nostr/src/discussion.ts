@@ -45,14 +45,20 @@ export const DISCUSSION_RELAYS = [
  * Reactions and zaps are asked for by coordinate and by event id both: the
  * coordinate is what survives a revision, the id is what the clients that count
  * by event use.
+ *
+ * Several documents at once is what a server reading every conversation asks.
  */
-export const discussionFilters = (coordinate: string, specEventId: string): Filter[] => [
-  { kinds: [COMMENT_KIND], "#A": [coordinate] },
-  { kinds: [COMMENT_KIND], "#a": [coordinate] },
-  { kinds: [COMMENT_KIND], "#E": [specEventId] },
-  { kinds: [REACTION_KIND, ZAP_RECEIPT_KIND], "#a": [coordinate] },
-  { kinds: [REACTION_KIND, ZAP_RECEIPT_KIND], "#e": [specEventId] },
-];
+export const discussionFilters = (coordinates: string[], specEventIds: string[]): Filter[] => {
+  const byCoordinate = inChunks(coordinates);
+  const byRevision = inChunks(specEventIds);
+  return [
+    ...byCoordinate.map((chunk) => ({ kinds: [COMMENT_KIND], "#A": chunk })),
+    ...byCoordinate.map((chunk) => ({ kinds: [COMMENT_KIND], "#a": chunk })),
+    ...byRevision.map((chunk) => ({ kinds: [COMMENT_KIND], "#E": chunk })),
+    ...byCoordinate.map((chunk) => ({ kinds: [REACTION_KIND, ZAP_RECEIPT_KIND], "#a": chunk })),
+    ...byRevision.map((chunk) => ({ kinds: [REACTION_KIND, ZAP_RECEIPT_KIND], "#e": chunk })),
+  ];
+};
 
 /**
  * The second pass, once the ids of the comments and of the reactions are known:
@@ -244,7 +250,7 @@ export const sortThread = (events: NostrEvent[], pointer: DiscussionPointer): Di
  * can only ask about ids the one before it found, and a long thread goes a few
  * levels deep at most.
  */
-const MAX_REFERENCE_PASSES = 4;
+export const MAX_REFERENCE_PASSES = 4;
 
 /**
  * The ids a reference pass asks about. A missing parent is asked about too: a
@@ -270,7 +276,7 @@ export const gatherDiscussion = async (
   pointer: DiscussionPointer,
   ask: (filters: Filter[]) => Promise<NostrEvent[]>,
 ): Promise<NostrEvent[]> => {
-  let events = await ask(discussionFilters(pointer.coordinate, pointer.specEventId));
+  let events = await ask(discussionFilters([pointer.coordinate], [pointer.specEventId]));
   const asked = new Set<string>();
   for (let pass = 0; pass < MAX_REFERENCE_PASSES; pass += 1) {
     const ids = referencedIds(sortThread(events, pointer)).filter((id) => !asked.has(id));
@@ -334,7 +340,7 @@ export const subscribeDiscussion = (
   onEvent: (event: NostrEvent) => void,
   options: DiscussionOptions & { onEose?: () => void } = {},
 ): DiscussionSubscription => {
-  const filters = discussionFilters(pointer.coordinate, pointer.specEventId);
+  const filters = discussionFilters([pointer.coordinate], [pointer.specEventId]);
   const known = relaysFor(pointer, options);
 
   const subscription = openWidening(known, filters, onEvent, options);

@@ -135,7 +135,7 @@ describe("createCorpus", () => {
     expect(sync).toHaveBeenCalledTimes(3);
   });
 
-  it("warms every author it holds after each walk", async () => {
+  it("warms every document it holds after each walk", async () => {
     const warm = vi.fn();
     const sync = vi.fn(async () =>
       resultOf([specOf(ALICE, "nip-01", 1), specOf(ALICE, "nip-02", 1), specOf(BOB, "x", 1)]),
@@ -143,7 +143,8 @@ describe("createCorpus", () => {
     const corpus = createCorpus({ ...offline, sync, warm });
 
     await corpus.start();
-    expect(warm).toHaveBeenCalledWith([ALICE, BOB]);
+    const warmed: Spec[] = warm.mock.calls[0]?.[0] ?? [];
+    expect(warmed.map((spec) => spec.identifier).sort()).toEqual(["nip-01", "nip-02", "x"]);
   });
 
   it("settles with the first walk, not with one running later", async () => {

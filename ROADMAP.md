@@ -72,6 +72,25 @@ Shippable here: read only, no accounts, no database, but properly indexed.
 - [x] Loaders reading from Postgres alongside the relays: the corpus restarts from it,
       and profiles, relay lists and discussions are served from it when the relays
       are slow, joined to what the relays still hold otherwise
+- [ ] Loaders that never ask a relay: a page is drawn from what this server holds, the
+      corpus in memory and Postgres, and the relays are read by work in the background,
+      on the server's own schedule. A request that comes in sends nothing out
+- [ ] The Postgres path run end to end against a real Postgres, since it becomes the
+      only source a page is drawn from
+- [ ] Discussions read in the background for every document of the corpus: comments,
+      reactions, zaps and the deletions aimed at them, then only what changed
+- [ ] The corpus walking the write relays of the authors it knows, not only the read
+      relays
+- [ ] The profiles of who comments warmed alongside those of who writes
+- [ ] A document this server does not hold is a 404 that looks for it from the browser,
+      and shows it when a relay has it
+- [ ] NIP-05, avatars and link previews under the same rule
+
+Any URL used to send queries out: an identifier made up on the spot cost a lookup on
+every read relay and on the indexers, and a crawler walking the sitemap became traffic
+on relays this site does not run. A relay that throttles this server breaks the corpus
+walk too, and every page is drawn from it.
+
 - [ ] Full revision history, read from the kind 1349 snapshots the crawler
       archives, so it is a projection of events rather than server only state
 - [ ] Meilisearch

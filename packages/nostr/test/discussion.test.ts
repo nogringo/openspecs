@@ -36,7 +36,7 @@ const sign = (
 
 describe("discussionFilters", () => {
   it("asks for comments by every way a client scopes a root", () => {
-    const filters = discussionFilters(ROOT.coordinate, SPEC_EVENT_ID);
+    const filters = discussionFilters([ROOT.coordinate], [SPEC_EVENT_ID]);
     const comments = filters.filter((filter) => filter.kinds?.includes(COMMENT_KIND));
 
     expect(comments).toHaveLength(3);
@@ -46,13 +46,22 @@ describe("discussionFilters", () => {
   });
 
   it("asks for reactions by coordinate and by event id both", () => {
-    const filters = discussionFilters(ROOT.coordinate, SPEC_EVENT_ID);
+    const filters = discussionFilters([ROOT.coordinate], [SPEC_EVENT_ID]);
     const reactions = filters.filter((filter) => filter.kinds?.includes(REACTION_KIND));
 
     expect(reactions.map((filter) => filter["#a"] ?? filter["#e"])).toEqual([
       [ROOT.coordinate],
       [SPEC_EVENT_ID],
     ]);
+  });
+
+  it("asks about many documents in chunks a relay accepts", () => {
+    const coordinates = Array.from({ length: 450 }, (_, n) => `30817:${"a".repeat(64)}:doc-${n}`);
+    const filters = discussionFilters(coordinates, []);
+
+    expect(filters.filter((filter) => filter["#A"])).toHaveLength(3);
+    expect(filters.flatMap((filter) => filter["#A"] ?? [])).toEqual(coordinates);
+    expect(filters.some((filter) => filter["#E"] || filter["#e"])).toBe(false);
   });
 });
 

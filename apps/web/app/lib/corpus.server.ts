@@ -15,6 +15,7 @@ import {
   syncSpecs,
   toCoordinate,
 } from "@openspecs/nostr";
+import { conversations } from "./conversations.server";
 import { covers, type Deletion, deletionOf, storedEvents } from "./store.server";
 
 /** As often as a page is considered fresh, so what is read from here is never older than one. */
@@ -25,8 +26,8 @@ const CLOCK_SLACK_S = 3600;
 
 export type CorpusOptions = {
   sync?: (options: SyncOptions) => Promise<SyncResult>;
-  /** What a page about these authors will ask for, asked before anyone opens one. */
-  warm?: (authors: string[]) => void;
+  /** What a page about these documents will ask for, asked before anyone opens one. */
+  warm?: (specs: Spec[]) => void;
   refreshMs?: number;
   /**
    * What the database kept from earlier walks, documents and the deletion
@@ -45,9 +46,11 @@ const storedSpecs = async (): Promise<NostrEvent[]> =>
     ])
   ).flat();
 
-const warmAuthors = (authors: string[]): void => {
+const warmPages = (specs: Spec[]): void => {
+  const authors = [...new Set(specs.map((spec) => spec.pubkey))];
   void fetchProfiles(authors);
   void fetchRelayLists(authors);
+  void conversations.sweep(specs);
 };
 
 /** Matched the way a relay matches a tag filter: the value exactly as published. */
@@ -63,7 +66,7 @@ export const hasTag = (spec: Spec, name: string, value: string): boolean =>
  */
 export const createCorpus = (options: CorpusOptions = {}) => {
   const sync = options.sync ?? syncSpecs;
-  const warm = options.warm ?? warmAuthors;
+  const warm = options.warm ?? warmPages;
   const stored = options.stored ?? storedSpecs;
   const deletions = options.deletions ?? fetchSpecDeletions;
   const live = new Map<string, Spec>();
@@ -110,7 +113,7 @@ export const createCorpus = (options: CorpusOptions = {}) => {
     cursors = { ...cursors, ...result.cursors };
     await forgetDeleted();
     read = true;
-    warm([...new Set([...live.values()].map((spec) => spec.pubkey))]);
+    warm([...live.values()]);
   };
 
   /** A corpus the database kept is a whole one, so listings may be drawn from it at once. */

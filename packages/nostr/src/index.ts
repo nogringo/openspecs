@@ -58,6 +58,7 @@ export {
   fetchDiscussion,
   fetchDiscussionEvents,
   gatherDiscussion,
+  MAX_REFERENCE_PASSES,
   referenceFilters,
   sortDiscussion,
   sortThread,

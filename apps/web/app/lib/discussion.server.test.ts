@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const nostr = vi.hoisted(() => ({ fetchDiscussionEvents: vi.fn(), fetchProfiles: vi.fn() }));
-const store = vi.hoisted(() => ({ events: [] as import("@openspecs/nostr").NostrEvent[] }));
+const nostr = vi.hoisted(() => ({ fetchProfiles: vi.fn() }));
+const store = vi.hoisted(() => ({
+  events: [] as import("@openspecs/nostr").NostrEvent[],
+  stalled: false,
+}));
 
 vi.mock("@openspecs/nostr", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openspecs/nostr")>()),
@@ -13,11 +16,13 @@ vi.mock("./store.server", async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import("./store.server")>()),
     storedEvents: async (filter: Parameters<typeof matchFilter>[0]) =>
-      store.events.filter((event) => matchFilter(filter, event)),
+      store.stalled
+        ? new Promise(() => {})
+        : store.events.filter((event) => matchFilter(filter, event)),
   };
 });
 
-import { buildComment, type NostrEvent, SPEC_KIND, toNpub } from "@openspecs/nostr";
+import { buildComment, COMMENT_KIND, type NostrEvent, SPEC_KIND, toNpub } from "@openspecs/nostr";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { loadDiscussion } from "./discussion.server";
 
@@ -44,16 +49,16 @@ const profileOf = (name: string) => ({
 });
 
 afterEach(() => {
-  nostr.fetchDiscussionEvents.mockReset();
   nostr.fetchProfiles.mockReset();
   store.events = [];
+  store.stalled = false;
   vi.useRealTimers();
 });
 
 describe("loadDiscussion", () => {
-  it("hands over the events with the names of who wrote and who is named", async () => {
+  it("hands over what this server kept, with the names of who wrote and who is named", async () => {
     const said = comment(`thanks nostr:${toNpub(named)}`);
-    nostr.fetchDiscussionEvents.mockResolvedValue([said]);
+    store.events = [said];
     nostr.fetchProfiles.mockImplementation(
       async (keys: string[]) => new Map(keys.map((key) => [key, profileOf(key.slice(0, 4))])),
     );
@@ -63,63 +68,49 @@ describe("loadDiscussion", () => {
     expect(known?.coordinate).toBe(ROOT.coordinate);
     expect(known?.events).toEqual([said]);
     expect(Object.keys(known?.authors ?? {}).sort()).toEqual([reader, named].sort());
-    expect(nostr.fetchDiscussionEvents).toHaveBeenCalledWith({
-      coordinate: ROOT.coordinate,
-      specEventId: "a".repeat(64),
-    });
   });
 
-  it("gives up on slow relays, and has the answer for the next request", async () => {
-    vi.useFakeTimers();
-    const answers: ((events: NostrEvent[]) => void)[] = [];
-    nostr.fetchDiscussionEvents.mockImplementation(
-      () =>
-        new Promise<NostrEvent[]>((resolve) => {
-          answers.push(resolve);
-        }),
+  it("finds a kept reply that names nothing but the comment it answers", async () => {
+    const said = comment("said");
+    const reply = finalizeEvent(
+      {
+        kind: COMMENT_KIND,
+        content: "answered",
+        tags: [
+          ["e", said.id],
+          ["k", String(COMMENT_KIND)],
+        ],
+        created_at: 11,
+      },
+      authorKey,
     );
+    store.events = [said, reply];
     nostr.fetchProfiles.mockResolvedValue(new Map());
 
-    const first = loadDiscussion(pageOf("b".repeat(64)));
-    await vi.advanceTimersByTimeAsync(1000);
-    await expect(first).resolves.toBeNull();
-
-    for (const answer of answers) answer([comment("late")]);
-    await vi.advanceTimersByTimeAsync(0);
-    const next = await loadDiscussion(pageOf("b".repeat(64)));
-    expect(next?.events).toHaveLength(1);
-    expect(nostr.fetchDiscussionEvents).toHaveBeenCalledTimes(1);
+    const known = await loadDiscussion(pageOf("b".repeat(64)));
+    expect(known?.events.map((event) => event.id).sort()).toEqual([said.id, reply.id].sort());
   });
 
-  it("serves what this server kept when the relays are slow", async () => {
-    vi.useFakeTimers();
-    const kept = comment("kept");
-    store.events = [kept];
-    nostr.fetchDiscussionEvents.mockReturnValue(new Promise(() => {}));
+  it("serves nothing when this server kept nothing", async () => {
     nostr.fetchProfiles.mockResolvedValue(new Map());
+    await expect(loadDiscussion(pageOf("c".repeat(64)))).resolves.toBeNull();
+  });
+
+  it("does not hold the page for a database that does not answer", async () => {
+    vi.useFakeTimers();
+    store.stalled = true;
 
     const known = loadDiscussion(pageOf("d".repeat(64)));
     await vi.advanceTimersByTimeAsync(1000);
-    expect((await known)?.events).toEqual([kept]);
-  });
-
-  it("joins what a relay dropped to what the relays still hold", async () => {
-    const dropped = comment("dropped");
-    const held = comment("held");
-    store.events = [dropped];
-    nostr.fetchDiscussionEvents.mockResolvedValue([held]);
-    nostr.fetchProfiles.mockResolvedValue(new Map());
-
-    const known = await loadDiscussion(pageOf("e".repeat(64)));
-    expect(known?.events.map((event) => event.id).sort()).toEqual([dropped.id, held.id].sort());
+    await expect(known).resolves.toBeNull();
   });
 
   it("serves the conversation without names rather than holding the page for them", async () => {
     vi.useFakeTimers();
-    nostr.fetchDiscussionEvents.mockResolvedValue([comment("said")]);
+    store.events = [comment("said")];
     nostr.fetchProfiles.mockReturnValue(new Promise(() => {}));
 
-    const known = loadDiscussion(pageOf("c".repeat(64)));
+    const known = loadDiscussion(pageOf("e".repeat(64)));
     await vi.advanceTimersByTimeAsync(1000);
     await expect(known).resolves.toMatchObject({ authors: {} });
   });
