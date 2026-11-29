@@ -171,3 +171,16 @@ export const LISTING_WINDOW = 500;
  */
 export const loadAuthorSpecs = (pubkey: string): Promise<SpecCard[]> =>
   loadSpecs({ author: pubkey }, LISTING_WINDOW);
+
+/**
+ * Everything the corpus holds, with no window: nothing here is paged. The first
+ * walk is waited for, since it is short and an answer drawn before it would be
+ * the relays' window again. Should it fail, that window is still what is left.
+ */
+export const loadAllSpecs = async (): Promise<SpecCard[]> => {
+  await corpus.start();
+  const known = corpus.specs();
+  return known === undefined
+    ? loadSpecs({}, LISTING_WINDOW)
+    : listingOf(known, {}, Number.POSITIVE_INFINITY);
+};

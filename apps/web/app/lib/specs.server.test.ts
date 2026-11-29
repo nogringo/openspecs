@@ -25,7 +25,7 @@ vi.mock("./corpus.server", async (importOriginal) => {
 });
 
 import { parseSpec, SPEC_KIND, type Spec } from "@openspecs/nostr";
-import { loadSpec, loadSpecs } from "./specs.server";
+import { LISTING_WINDOW, loadAllSpecs, loadSpec, loadSpecs } from "./specs.server";
 
 const ALICE = "1336a17e161d0e8af2b68ee95ad2a479fc38bef96a17d6127ea02a40d28dd97e";
 const BOB = "2446a17e161d0e8af2b68ee95ad2a479fc38bef96a17d6127ea02a40d28dd97e";
@@ -99,6 +99,29 @@ describe("loadSpecs", () => {
 
     const cards = await loadSpecs({ topic: "unread" }, 10);
     expect(cards.map((card) => card.identifier)).toEqual(["relayed"]);
+  });
+});
+
+describe("loadAllSpecs", () => {
+  it("lists the whole corpus, past the listing window", async () => {
+    held.specs = Array.from({ length: LISTING_WINDOW + 1 }, (_, index) =>
+      specOf(ALICE, `doc-${index}`, index),
+    );
+
+    const cards = await loadAllSpecs();
+    expect(cards).toHaveLength(LISTING_WINDOW + 1);
+    expect(nostr.fetchSpecs).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the relays' window when the corpus could not be read", async () => {
+    held.read = false;
+    nostr.fetchSpecs.mockResolvedValue([specOf(ALICE, "relayed", 1)]);
+
+    const cards = await loadAllSpecs();
+    expect(cards.map((card) => card.identifier)).toEqual(["relayed"]);
+    expect(nostr.fetchSpecs).toHaveBeenCalledWith(
+      expect.objectContaining({ limit: LISTING_WINDOW * 2 }),
+    );
   });
 });
 

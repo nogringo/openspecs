@@ -105,9 +105,9 @@ export function headers({ errorHeaders }: Route.HeadersArgs) {
 const asIso = (seconds: number): string => new Date(seconds * 1000).toISOString();
 
 /**
- * No `publisher`, and no `og:image` until the images of lot 3 exist. This site
- * does not publish these documents, their authors do, and claiming otherwise in
- * structured data would be the one lie the whole design is built to avoid.
+ * No `publisher`. This site does not publish these documents, their authors do,
+ * and claiming otherwise in structured data would be the one lie the whole
+ * design is built to avoid.
  */
 export function meta({ loaderData }: Route.MetaArgs) {
   if (!loaderData)
@@ -115,6 +115,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
   const { spec, author, canonical, ogImage, origin } = loaderData;
   const title = `${spec.title} | Open Specs`;
+  const authorPage = `${origin}${authorPath(spec.pubkey)}`;
 
   return [
     { title },
@@ -156,15 +157,34 @@ export function meta({ loaderData }: Route.MetaArgs) {
         mainEntityOfPage: canonical,
         datePublished: asIso(spec.publishedAt),
         dateModified: asIso(spec.revisedAt),
+        image: ogImage,
         // The key stays the identifier whatever the author calls themselves today.
         author: {
           "@type": "Person",
           name: author?.name || spec.npub,
+          url: authorPage,
           ...(author?.name && { alternateName: spec.npub }),
           ...(author?.picture && { image: author.picture }),
           identifier: `nostr:${spec.npub}`,
         },
         ...(spec.topics.length > 0 && { keywords: spec.topics.join(", ") }),
+      },
+    },
+    // What a result shows in place of the path, which is mostly a key.
+    {
+      "script:ld+json": {
+        "@context": "https://schema.org",
+        "@type": "BreadcrumbList",
+        itemListElement: [
+          { "@type": "ListItem", position: 1, name: "Open Specs", item: `${origin}/` },
+          {
+            "@type": "ListItem",
+            position: 2,
+            name: authorName(author, spec.npub),
+            item: authorPage,
+          },
+          { "@type": "ListItem", position: 3, name: spec.title },
+        ],
       },
     },
   ];
@@ -679,18 +699,20 @@ export default function Spec({ loaderData }: Route.ComponentProps) {
           leaves the previous one's text on screen for a frame: React Router
           renders the same component for both, and the state below would outlive
           the document it belongs to. */}
-      <Article
-        key={spec.eventId}
-        served={spec}
-        author={author}
-        previews={previews}
-        canonical={canonical}
-        relays={relays}
-        discussion={discussion}
-        conversation={conversation}
-        known={copies}
-        copyAuthors={copyAuthors}
-      />
+      <main>
+        <Article
+          key={spec.eventId}
+          served={spec}
+          author={author}
+          previews={previews}
+          canonical={canonical}
+          relays={relays}
+          discussion={discussion}
+          conversation={conversation}
+          known={copies}
+          copyAuthors={copyAuthors}
+        />
+      </main>
     </Shell>
   );
 }

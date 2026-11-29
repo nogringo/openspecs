@@ -2,22 +2,21 @@ import { authorPath } from "@openspecs/nostr";
 import { publicOrigin } from "~/lib/origin.server";
 import { aboutPath, specsPath } from "~/lib/paths";
 import { newestByAuthor, type SitemapEntry, sitemapXml } from "~/lib/sitemap";
-import { LISTING_WINDOW, loadSpecs } from "~/lib/specs.server";
+import { loadAllSpecs } from "~/lib/specs.server";
 import { topicsByFrequency } from "~/lib/topics";
 import type { Route } from "./+types/sitemap";
 
 const TOPICS = 30;
 
 /**
- * The same window the listing pages, so this reports exactly what a crawler can
- * reach and the two never disagree. Relays keep no index to page through, so the
- * window is still the ceiling: the whole corpus only becomes listable once the
- * indexer of lot 6 exists. Every document is named here in its own right, so the
- * numbered listing pages are left out rather than repeated as a second way in.
+ * The whole corpus, past the window the listing pages stop at: for an older
+ * document, this is the one way in a crawler is handed. Every document is named
+ * here in its own right, so the numbered listing pages are left out rather than
+ * repeated as a second way in.
  */
 export async function loader({ request }: Route.LoaderArgs) {
   const origin = publicOrigin(request);
-  const specs = await loadSpecs({}, LISTING_WINDOW).catch(() => []);
+  const specs = await loadAllSpecs().catch(() => []);
   const newest = specs.reduce((latest, spec) => Math.max(latest, spec.revisedAt), 0);
 
   const entries: SitemapEntry[] = [

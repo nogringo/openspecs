@@ -46,6 +46,16 @@ export function meta({ loaderData }: Route.MetaArgs) {
     { name: "twitter:description", content: DESCRIPTION },
     ...(loaderData
       ? [
+          // Read by Google to name the site in results, which would otherwise
+          // fall back to the domain.
+          {
+            "script:ld+json": {
+              "@context": "https://schema.org",
+              "@type": "WebSite",
+              name: "Open Specs",
+              url: loaderData.canonical,
+            },
+          },
           {
             tagName: "link",
             rel: "alternate",
