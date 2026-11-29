@@ -57,6 +57,7 @@ export {
   EMPTY_DISCUSSION,
   fetchDiscussion,
   fetchDiscussionEvents,
+  gatherDiscussion,
   referenceFilters,
   sortDiscussion,
   sortThread,

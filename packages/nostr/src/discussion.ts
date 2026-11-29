@@ -263,25 +263,13 @@ const referencedIds = (discussion: Discussion): string[] => [
  * for a caller that hands them to a reader who sorts them itself. A comment
  * matched by a tag it only mentions is left out here, where it costs nothing.
  *
- * The author's relays are resolved alongside the known ones rather than before
- * them, the way `fetchSpecs` does it: the lookup is worth making, and it is not
- * worth putting on the critical path of the relays that would have answered
- * anyway.
+ * `ask` answers a set of filters: relays for `fetchDiscussionEvents`, or
+ * whatever else holds events read from them, such as a server's own store.
  */
-export const fetchDiscussionEvents = async (
+export const gatherDiscussion = async (
   pointer: DiscussionPointer,
-  options: DiscussionOptions = {},
+  ask: (filters: Filter[]) => Promise<NostrEvent[]>,
 ): Promise<NostrEvent[]> => {
-  const known = relaysFor(pointer, options);
-  const outbox = outboxOf(pointer, options);
-  const ask = async (filters: Filter[]): Promise<NostrEvent[]> => {
-    const [fromKnown, fromOutbox] = await Promise.all([
-      queryAll(known, filters, options),
-      outbox.then((relays) => queryAll(without(relays, known), filters, options)),
-    ]);
-    return [...fromKnown, ...fromOutbox];
-  };
-
   let events = await ask(discussionFilters(pointer.coordinate, pointer.specEventId));
   const asked = new Set<string>();
   for (let pass = 0; pass < MAX_REFERENCE_PASSES; pass += 1) {
@@ -298,6 +286,27 @@ export const fetchDiscussionEvents = async (
     if (seen.has(event.id)) return false;
     seen.add(event.id);
     return event.kind !== COMMENT_KIND || comments.has(event.id);
+  });
+};
+
+/**
+ * The conversation as the relays hold it. The author's relays are resolved
+ * alongside the known ones rather than before them, the way `fetchSpecs` does
+ * it: the lookup is worth making, and it is not worth putting on the critical
+ * path of the relays that would have answered anyway.
+ */
+export const fetchDiscussionEvents = (
+  pointer: DiscussionPointer,
+  options: DiscussionOptions = {},
+): Promise<NostrEvent[]> => {
+  const known = relaysFor(pointer, options);
+  const outbox = outboxOf(pointer, options);
+  return gatherDiscussion(pointer, async (filters) => {
+    const [fromKnown, fromOutbox] = await Promise.all([
+      queryAll(known, filters, options),
+      outbox.then((relays) => queryAll(without(relays, known), filters, options)),
+    ]);
+    return [...fromKnown, ...fromOutbox];
   });
 };
 

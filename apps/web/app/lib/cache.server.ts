@@ -11,6 +11,33 @@ export const withDeadline = <T>(work: Promise<T>, fallback: T, ms: number): Prom
     }),
   ]);
 
+/**
+ * `fresh` when it lands before the deadline, and otherwise whatever `kept` had
+ * answered by then. The database answers in milliseconds, so a page whose relays
+ * are slow is drawn from what this server read before rather than from nothing.
+ * `fresh` is expected to settle rather than reject.
+ */
+export const freshOrKept = async <T>(
+  fresh: Promise<T>,
+  kept: Promise<T>,
+  fallback: T,
+  ms: number,
+): Promise<T> => {
+  let held = fallback;
+  kept.then(
+    (value) => {
+      held = value;
+    },
+    () => {},
+  );
+  const found = await withDeadline(
+    fresh.then((value) => ({ value })),
+    null,
+    ms,
+  );
+  return found === null ? held : found.value;
+};
+
 export type LoadCacheOptions<T> = {
   /** Entries kept before the least recently used one is dropped. */
   max: number;

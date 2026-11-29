@@ -30,7 +30,14 @@ const openPostgres = async (url: string): Promise<Db> => {
   const { Pool } = await import("pg");
   const { drizzle } = await import("drizzle-orm/node-postgres");
   const { migrate } = await import("drizzle-orm/node-postgres/migrator");
-  const pool = new Pool({ connectionString: url, max: 5 });
+  // Bounded, so a database gone quiet holds up neither a page nor the queue of
+  // events waiting to be kept.
+  const pool = new Pool({
+    connectionString: url,
+    max: 5,
+    connectionTimeoutMillis: 5000,
+    keepAlive: true,
+  });
   // An idle connection the server drops is reported here, and an unheard error
   // event would take the whole process down with it.
   pool.on("error", reportDatabase);

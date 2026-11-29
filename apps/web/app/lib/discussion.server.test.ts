@@ -1,11 +1,21 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const nostr = vi.hoisted(() => ({ fetchDiscussionEvents: vi.fn(), fetchProfiles: vi.fn() }));
+const store = vi.hoisted(() => ({ events: [] as import("@openspecs/nostr").NostrEvent[] }));
 
 vi.mock("@openspecs/nostr", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openspecs/nostr")>()),
   ...nostr,
 }));
+
+vi.mock("./store.server", async (importOriginal) => {
+  const { matchFilter } = await import("nostr-tools/filter");
+  return {
+    ...(await importOriginal<typeof import("./store.server")>()),
+    storedEvents: async (filter: Parameters<typeof matchFilter>[0]) =>
+      store.events.filter((event) => matchFilter(filter, event)),
+  };
+});
 
 import { buildComment, type NostrEvent, SPEC_KIND, toNpub } from "@openspecs/nostr";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
@@ -36,6 +46,7 @@ const profileOf = (name: string) => ({
 afterEach(() => {
   nostr.fetchDiscussionEvents.mockReset();
   nostr.fetchProfiles.mockReset();
+  store.events = [];
   vi.useRealTimers();
 });
 
@@ -78,6 +89,29 @@ describe("loadDiscussion", () => {
     const next = await loadDiscussion(pageOf("b".repeat(64)));
     expect(next?.events).toHaveLength(1);
     expect(nostr.fetchDiscussionEvents).toHaveBeenCalledTimes(1);
+  });
+
+  it("serves what this server kept when the relays are slow", async () => {
+    vi.useFakeTimers();
+    const kept = comment("kept");
+    store.events = [kept];
+    nostr.fetchDiscussionEvents.mockReturnValue(new Promise(() => {}));
+    nostr.fetchProfiles.mockResolvedValue(new Map());
+
+    const known = loadDiscussion(pageOf("d".repeat(64)));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect((await known)?.events).toEqual([kept]);
+  });
+
+  it("joins what a relay dropped to what the relays still hold", async () => {
+    const dropped = comment("dropped");
+    const held = comment("held");
+    store.events = [dropped];
+    nostr.fetchDiscussionEvents.mockResolvedValue([held]);
+    nostr.fetchProfiles.mockResolvedValue(new Map());
+
+    const known = await loadDiscussion(pageOf("e".repeat(64)));
+    expect(known?.events.map((event) => event.id).sort()).toEqual([dropped.id, held.id].sort());
   });
 
   it("serves the conversation without names rather than holding the page for them", async () => {

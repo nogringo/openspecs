@@ -66,8 +66,12 @@ Shippable here: read only, no accounts, no database, but properly indexed.
 
 ## Lot 5, the backend
 
-- [ ] Postgres, Drizzle, raw events stored as jsonb next to parsed projections
-- [ ] Relay indexer, loaders reading from Postgres instead of relays
+- [x] Postgres, Drizzle, every event the server reads kept raw as jsonb, next to the
+      columns a NIP-01 filter matches, NIP-09 deletions honoured. Parsed on read: no
+      projection is stored until one is needed
+- [x] Loaders reading from Postgres alongside the relays: the corpus restarts from it,
+      and profiles, relay lists and discussions are served from it when the relays
+      are slow, joined to what the relays still hold otherwise
 - [ ] Full revision history, read from the kind 1349 snapshots the crawler
       archives, so it is a projection of events rather than server only state
 - [ ] Meilisearch

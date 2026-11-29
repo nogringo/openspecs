@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createLoadCache, withDeadline } from "./cache.server";
+import { createLoadCache, freshOrKept, withDeadline } from "./cache.server";
 
 const cacheOf = <T>(options?: Partial<Parameters<typeof createLoadCache<T>>[0]>) =>
   createLoadCache<T>({ max: 3, ttlMs: 1000, ...options });
@@ -179,5 +179,37 @@ describe("withDeadline", () => {
         1,
       ),
     ).resolves.toBeNull();
+  });
+});
+
+describe("freshOrKept", () => {
+  const never = new Promise<string>(() => {});
+
+  it("takes the fresh answer when it lands in time", async () => {
+    await expect(
+      freshOrKept(Promise.resolve("fresh"), Promise.resolve("kept"), "none", 100),
+    ).resolves.toBe("fresh");
+  });
+
+  it("serves what was kept when the fresh answer is late", async () => {
+    vi.useFakeTimers();
+    try {
+      const found = freshOrKept(never, Promise.resolve("kept"), "none", 100);
+      await vi.advanceTimersByTimeAsync(100);
+      await expect(found).resolves.toBe("kept");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("serves the fallback when neither answered in time", async () => {
+    vi.useFakeTimers();
+    try {
+      const found = freshOrKept(never, never, "none", 100);
+      await vi.advanceTimersByTimeAsync(100);
+      await expect(found).resolves.toBe("none");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

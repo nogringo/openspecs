@@ -1,14 +1,17 @@
 import {
   COMMENT_KIND,
+  type DiscussionPointer,
   fetchDiscussionEvents,
+  gatherDiscussion,
   type NostrEvent,
   toCoordinate,
 } from "@openspecs/nostr";
-import { createLoadCache, withDeadline } from "./cache.server";
+import { createLoadCache, freshOrKept, withDeadline } from "./cache.server";
 import type { KnownDiscussion } from "./discussion";
 import { mentionedKeys } from "./mention";
 import { loadAuthors } from "./profile.server";
 import { FRESH_MS, STALE_MS } from "./specs.server";
+import { storedEvents } from "./store.server";
 
 /** Long enough for an answer that is usually already cached, short enough not to be felt. */
 const DEADLINE_MS = 1000;
@@ -30,11 +33,23 @@ const keysOf = (events: NostrEvent[]): string[] => [
   ),
 ];
 
+/** The same passes the relays are put through, asked of what this server kept. */
+const storedDiscussion = (pointer: DiscussionPointer): Promise<NostrEvent[]> =>
+  gatherDiscussion(pointer, async (filters) =>
+    (await Promise.all(filters.map(storedEvents))).flat(),
+  ).catch(() => []);
+
+const unionOf = (...found: NostrEvent[][]): NostrEvent[] => [
+  ...new Map(found.flat().map((event) => [event.id, event])).values(),
+];
+
 /**
  * The conversation about a document, read by this server's relay connections,
- * which are already open, rather than by the reader's, which are not. Null when
- * the relays took longer than the deadline: the browser asks them itself then,
- * and the work started here still fills the cache for the next reader.
+ * which are already open, rather than by the reader's, which are not, and joined
+ * to what this server kept, which holds what a relay has since dropped. When the
+ * relays take longer than the deadline, what was kept is served alone: the
+ * browser reads the relays itself from there, and the work started here still
+ * fills the cache for the next reader. Null when there is nothing to serve.
  */
 export const loadDiscussion = async (page: {
   pubkey: string;
@@ -43,10 +58,16 @@ export const loadDiscussion = async (page: {
 }): Promise<KnownDiscussion | null> => {
   const started = Date.now();
   const coordinate = toCoordinate(page);
-  const events = await withDeadline(
-    cache
-      .get(page.eventId, () => fetchDiscussionEvents({ coordinate, specEventId: page.eventId }))
-      .catch(() => null),
+  const pointer = { coordinate, specEventId: page.eventId };
+  const kept = storedDiscussion(pointer);
+  const live = cache
+    .get(page.eventId, () => fetchDiscussionEvents(pointer))
+    .catch((): null => null);
+  const events = await freshOrKept(
+    Promise.all([live, kept]).then(([found, held]) =>
+      found === null && held.length === 0 ? null : unionOf(found ?? [], held),
+    ),
+    kept.then((held) => (held.length === 0 ? null : held)),
     null,
     DEADLINE_MS,
   );
