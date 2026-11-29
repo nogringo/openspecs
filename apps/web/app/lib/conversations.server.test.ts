@@ -10,6 +10,7 @@ import {
   SPEC_KIND,
   type Spec,
   toCoordinate,
+  toNpub,
 } from "@openspecs/nostr";
 import { type Filter, matchFilter } from "nostr-tools/filter";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
@@ -74,6 +75,7 @@ const relaysHolding = (held: Record<string, NostrEvent[]>) => {
 };
 
 const noLists = async () => new Map<string, RelayList>();
+const noProfiles = async () => new Map();
 
 const conversationRelay = CONVERSATION_RELAYS[0] ?? "";
 
@@ -87,6 +89,19 @@ afterEach(() => {
 });
 
 describe("conversations", () => {
+  it("reads the profiles of who comments, and of who they name", async () => {
+    const nip01 = specOf(aliceKey, "nip-01");
+    const named = getPublicKey(bobKey);
+    const said = commentOn(nip01, `ask nostr:${toNpub(named)}`);
+    const relays = relaysHolding({ [conversationRelay]: [said] });
+    const profiles = vi.fn(async (_pubkeys: string[]) => new Map());
+
+    await createConversations({ ask: relays.ask, relayLists: noLists, profiles }).sweep([nip01]);
+
+    expect(profiles).toHaveBeenCalledTimes(1);
+    expect(profiles.mock.calls[0]?.[0]?.sort()).toEqual([said.pubkey, named].sort());
+  });
+
   it("reads the conversation of every document, replies naming no document included", async () => {
     const nip01 = specOf(aliceKey, "nip-01");
     const other = specOf(bobKey, "other");
@@ -102,7 +117,9 @@ describe("conversations", () => {
     );
     const relays = relaysHolding({ [conversationRelay]: [said, reply, elsewhere, liked] });
 
-    await createConversations({ ask: relays.ask, relayLists: noLists }).sweep([nip01, other]);
+    await createConversations({ ask: relays.ask, relayLists: noLists, profiles: noProfiles }).sweep(
+      [nip01, other],
+    );
 
     expect([...relays.answered].sort()).toEqual([said.id, reply.id, elsewhere.id, liked.id].sort());
     const scoped = relays.calls.filter((call) => call.filter["#A"]);
@@ -116,7 +133,11 @@ describe("conversations", () => {
     const nip01 = specOf(aliceKey, "nip-01");
     const said = commentOn(nip01, "said");
     const relays = relaysHolding({ [conversationRelay]: [said] });
-    const conversations = createConversations({ ask: relays.ask, relayLists: noLists });
+    const conversations = createConversations({
+      ask: relays.ask,
+      relayLists: noLists,
+      profiles: noProfiles,
+    });
 
     await conversations.sweep([nip01]);
     const firstAt = Math.floor(Date.now() / 1000);
@@ -133,7 +154,11 @@ describe("conversations", () => {
     const nip01 = specOf(aliceKey, "nip-01");
     const later = specOf(bobKey, "later");
     const relays = relaysHolding({});
-    const conversations = createConversations({ ask: relays.ask, relayLists: noLists });
+    const conversations = createConversations({
+      ask: relays.ask,
+      relayLists: noLists,
+      profiles: noProfiles,
+    });
 
     await conversations.sweep([nip01]);
     relays.calls.length = 0;
@@ -150,7 +175,11 @@ describe("conversations", () => {
   it("reads everything whole again once a day", async () => {
     const nip01 = specOf(aliceKey, "nip-01");
     const relays = relaysHolding({});
-    const conversations = createConversations({ ask: relays.ask, relayLists: noLists });
+    const conversations = createConversations({
+      ask: relays.ask,
+      relayLists: noLists,
+      profiles: noProfiles,
+    });
 
     await conversations.sweep([nip01]);
     vi.advanceTimersByTime(24 * 60 * 60 * 1000);
@@ -168,7 +197,10 @@ describe("conversations", () => {
     const relayLists = async () =>
       new Map<string, RelayList>([[ALICE, { write: [ALICE_RELAY], read: [] }]]);
 
-    await createConversations({ ask: relays.ask, relayLists }).sweep([nip01, other]);
+    await createConversations({ ask: relays.ask, relayLists, profiles: noProfiles }).sweep([
+      nip01,
+      other,
+    ]);
 
     const onAlice = relays.calls.filter((call) => call.relays.includes(ALICE_RELAY));
     expect(onAlice.length).toBeGreaterThan(0);
@@ -180,7 +212,7 @@ describe("conversations", () => {
   it("leaves a sweep still running to finish rather than starting another", async () => {
     const nip01 = specOf(aliceKey, "nip-01");
     const ask = vi.fn(() => new Promise<NostrEvent[]>(() => {}));
-    const conversations = createConversations({ ask, relayLists: noLists });
+    const conversations = createConversations({ ask, relayLists: noLists, profiles: noProfiles });
 
     const first = conversations.sweep([nip01]);
     const asked = ask.mock.calls.length;

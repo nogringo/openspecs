@@ -2,7 +2,9 @@ import {
   COMMENT_KIND,
   CONVERSATION_RELAYS,
   discussionFilters,
+  fetchProfiles,
   fetchRelayLists,
+  inChunks,
   MAX_REFERENCE_PASSES,
   type NostrEvent,
   parseComment,
@@ -15,6 +17,7 @@ import {
   toCoordinate,
 } from "@openspecs/nostr";
 import type { Filter } from "nostr-tools/filter";
+import { mentionedKeys } from "./mention";
 
 /** A comment is dated by its author's clock, which may run behind this one. */
 const CLOCK_SLACK_S = 3600;
@@ -28,6 +31,8 @@ const WHOLE_READ_MS = 24 * 60 * 60 * 1000;
 export type ConversationsOptions = {
   ask?: (relays: string[], filter: Filter) => Promise<NostrEvent[]>;
   relayLists?: (pubkeys: string[]) => Promise<Map<string, RelayList>>;
+  /** Read for the names a page draws next to each comment, and kept by the store. */
+  profiles?: (pubkeys: string[]) => Promise<unknown>;
 };
 
 type Thread = { coordinate: string; specEventId: string; pubkey: string };
@@ -53,9 +58,12 @@ const threadOf = (spec: Spec): Thread => ({
 export const createConversations = (options: ConversationsOptions = {}) => {
   const ask = options.ask ?? queryRelays;
   const relayLists = options.relayLists ?? fetchRelayLists;
+  const profiles = options.profiles ?? fetchProfiles;
   /** Per comment or reaction, the documents whose conversation it is part of. */
   const owners = new Map<string, Set<string>>();
   const asked = new Map<string, Asked>();
+  /** Who wrote or was named in a comment this sweep found. */
+  let people = new Set<string>();
   let wholeAt = 0;
   let sweeping: Promise<void> | null = null;
 
@@ -87,6 +95,9 @@ export const createConversations = (options: ConversationsOptions = {}) => {
         }
       }
       if (of.size === 0) continue;
+      if (event.kind === COMMENT_KIND) {
+        for (const key of [event.pubkey, ...mentionedKeys(event.content)]) people.add(key);
+      }
 
       const parent = event.kind === COMMENT_KIND ? parseComment(event)?.parentId : null;
       for (const id of parent ? [event.id, parent] : [event.id]) {
@@ -153,6 +164,7 @@ export const createConversations = (options: ConversationsOptions = {}) => {
    */
   const run = async (specs: Spec[]): Promise<void> => {
     const at = Math.floor(Date.now() / 1000);
+    people = new Set();
     if (Date.now() - wholeAt >= WHOLE_READ_MS) {
       asked.clear();
       wholeAt = Date.now();
@@ -174,6 +186,7 @@ export const createConversations = (options: ConversationsOptions = {}) => {
       }
     }
     await Promise.all([...elsewhere].map(([relay, ofRelay]) => sweepRelays([relay], ofRelay, at)));
+    for (const chunk of inChunks([...people])) await profiles(chunk).catch(() => {});
   };
 
   return {

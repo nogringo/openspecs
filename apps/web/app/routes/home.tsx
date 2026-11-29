@@ -15,9 +15,7 @@ const DESCRIPTION =
   "Protocols, formats and conventions, published as signed Nostr events and readable by anyone.";
 
 export async function loader({ request }: Route.LoaderArgs) {
-  // The front door stays up when the relays are unreachable, and says so. The
-  // failed load is evicted from the cache, so the next request tries again.
-  const specs = await loadSpecs().catch(() => []);
+  const specs = await loadSpecs();
   const origin = publicOrigin(request);
   return {
     specs,
@@ -123,8 +121,8 @@ export default function Home({ loaderData }: Route.ComponentProps) {
           </div>
           {specs.length === 0 ? (
             <p className="mt-6 border-t border-rule pt-6 font-serif text-muted">
-              No documents came back from the relays. They may be unreachable from this server right
-              now.
+              This server holds no document yet. It may still be reading the relays, or they may be
+              unreachable from it right now.
             </p>
           ) : (
             <ul className="mt-6">

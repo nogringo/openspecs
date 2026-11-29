@@ -4,7 +4,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const nostr = vi.hoisted(() => ({ fetchProfiles: vi.fn() }));
-const store = vi.hoisted(() => ({ events: [] as NostrEvent[] }));
+const store = vi.hoisted(() => ({ events: [] as NostrEvent[], stalled: false }));
 
 vi.mock("@openspecs/nostr", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openspecs/nostr")>()),
@@ -13,11 +13,12 @@ vi.mock("@openspecs/nostr", async (importOriginal) => ({
 
 vi.mock("./store.server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./store.server")>()),
-  storedEvents: async (filter: Parameters<typeof matchFilter>[0]) =>
-    store.events.filter((event) => matchFilter(filter, event)),
+  storedEvents: (filter: Parameters<typeof matchFilter>[0]) =>
+    store.stalled
+      ? new Promise(() => {})
+      : Promise.resolve(store.events.filter((event) => matchFilter(filter, event))),
 }));
 
-import { selectProfiles } from "@openspecs/nostr";
 import { loadAuthors } from "./profile.server";
 
 const key = generateSecretKey();
@@ -32,34 +33,35 @@ const profileEvent = (name: string, createdAt: number): NostrEvent =>
 afterEach(() => {
   nostr.fetchProfiles.mockReset();
   store.events = [];
+  store.stalled = false;
   vi.useRealTimers();
 });
 
 describe("loadAuthors", () => {
-  it("draws a profile the indexers no longer hold from what was kept", async () => {
+  it("draws the profile this server kept, and asks no indexer", async () => {
     store.events = [profileEvent("kept", 10)];
-    nostr.fetchProfiles.mockResolvedValue(new Map());
 
     expect((await loadAuthors([pubkey]))[pubkey]?.name).toBe("kept");
+    expect(nostr.fetchProfiles).not.toHaveBeenCalled();
   });
 
-  it("takes the profile written last, whichever side read it", async () => {
-    store.events = [profileEvent("older", 10)];
-    nostr.fetchProfiles.mockResolvedValue(selectProfiles([profileEvent("newer", 20)]));
-    expect((await loadAuthors([pubkey]))[pubkey]?.name).toBe("newer");
+  it("takes the profile written last", async () => {
+    store.events = [profileEvent("older", 10), profileEvent("newer", 20)];
 
-    store.events = [profileEvent("newer", 30)];
-    nostr.fetchProfiles.mockResolvedValue(selectProfiles([profileEvent("stale", 20)]));
     expect((await loadAuthors([pubkey]))[pubkey]?.name).toBe("newer");
   });
 
-  it("answers from what was kept when the indexers are slow", async () => {
+  it("draws a key it never read as itself", async () => {
+    expect(await loadAuthors([pubkey])).toEqual({});
+    expect(nostr.fetchProfiles).not.toHaveBeenCalled();
+  });
+
+  it("does not wait on a database that stalls", async () => {
     vi.useFakeTimers();
-    store.events = [profileEvent("kept", 10)];
-    nostr.fetchProfiles.mockReturnValue(new Promise(() => {}));
+    store.stalled = true;
 
     const authors = loadAuthors([pubkey]);
     await vi.advanceTimersByTimeAsync(1000);
-    expect((await authors)[pubkey]?.name).toBe("kept");
+    expect(await authors).toEqual({});
   });
 });

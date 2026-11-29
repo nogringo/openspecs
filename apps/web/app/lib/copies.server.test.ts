@@ -1,10 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const nostr = vi.hoisted(() => ({ fetchSpecs: vi.fn() }));
+const held = vi.hoisted(() => ({ specs: undefined as unknown[] | undefined }));
 
 vi.mock("@openspecs/nostr", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openspecs/nostr")>()),
   ...nostr,
+}));
+
+vi.mock("./corpus.server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./corpus.server")>()),
+  corpus: { specs: () => held.specs },
 }));
 
 import { parseSpec, SPEC_KIND, type Spec } from "@openspecs/nostr";
@@ -37,16 +43,14 @@ const cachedOf = (spec: Spec): CachedSpec => ({ page: toPage(spec), event: spec.
 
 afterEach(() => {
   nostr.fetchSpecs.mockReset();
-  vi.useRealTimers();
+  held.specs = undefined;
 });
 
 describe("loadCopies", () => {
   it("finds another key's copy and marks where it departs from the served revision", async () => {
     const shown = specOf(SHOWN, "a1", BODY);
     const other = specOf(OTHER, "b1", BODY.replace("as written here", "as rewritten there"));
-    nostr.fetchSpecs.mockImplementation(async (query: { identifiers?: string[] }) =>
-      query.identifiers ? [shown, other] : [],
-    );
+    held.specs = [shown, other];
 
     const known = await loadCopies(cachedOf(shown));
 
@@ -54,26 +58,13 @@ describe("loadCopies", () => {
     expect(known?.copies.map((copy) => copy.pubkey)).toEqual([OTHER]);
     expect(known?.standings[`${OTHER}:nip-07`]).toEqual({ kind: "kin", places: 1 });
     expect(known?.spots.map((spot) => spot.element)).toEqual([2]);
+    expect(nostr.fetchSpecs).not.toHaveBeenCalled();
   });
 
-  it("gives up on slow relays, and has the answer for the next request", async () => {
-    vi.useFakeTimers();
+  it("leaves the copies to the browser while the corpus has not been read", async () => {
     const shown = specOf(SHOWN, "a2", BODY);
-    const answers: ((specs: Spec[]) => void)[] = [];
-    nostr.fetchSpecs.mockImplementation(
-      () =>
-        new Promise<Spec[]>((resolve) => {
-          answers.push(resolve);
-        }),
-    );
 
-    const first = loadCopies(cachedOf(shown));
-    await vi.advanceTimersByTimeAsync(1000);
-    await expect(first).resolves.toBeNull();
-
-    for (const answer of answers) answer([shown, specOf(OTHER, "b2", BODY)]);
-    await vi.advanceTimersByTimeAsync(0);
-    const next = await loadCopies(cachedOf(shown));
-    expect(next?.copies).toHaveLength(1);
+    await expect(loadCopies(cachedOf(shown))).resolves.toBeNull();
+    expect(nostr.fetchSpecs).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createLoadCache, freshOrKept, withDeadline } from "./cache.server";
+import { createLoadCache, withDeadline } from "./cache.server";
 
 const cacheOf = <T>(options?: Partial<Parameters<typeof createLoadCache<T>>[0]>) =>
   createLoadCache<T>({ max: 3, ttlMs: 1000, ...options });
@@ -112,46 +112,6 @@ describe("createLoadCache", () => {
 
     await expect(cache.get("k", async () => "found", 2000)).resolves.toBe("found");
   });
-
-  it("serves a seeded value at once and loads behind it", async () => {
-    const cache = cacheOf<string>({ staleMs: 5000 });
-    cache.seed("k", () => "known", 0);
-
-    let release: (value: string) => void = () => {};
-    const load = vi.fn(
-      () =>
-        new Promise<string>((resolve) => {
-          release = resolve;
-        }),
-    );
-    await expect(cache.get("k", load, 0)).resolves.toBe("known");
-    expect(load).toHaveBeenCalledTimes(1);
-
-    release("loaded");
-    await flush();
-    await expect(cache.get("k", load, 1)).resolves.toBe("loaded");
-  });
-
-  it("does not seed over a value it can still serve", async () => {
-    const cache = cacheOf<string>({ staleMs: 5000 });
-    await cache.get("k", async () => "loaded", 0);
-    const known = vi.fn(() => "known");
-
-    cache.seed("k", known, 3000);
-    expect(known).not.toHaveBeenCalled();
-    await expect(cache.get("k", async () => "again", 3000)).resolves.toBe("loaded");
-  });
-
-  it("seeds over a value past its stale window", async () => {
-    const cache = cacheOf<string | null>({
-      staleMs: 5000,
-      staleMsFor: (value) => (value === null ? 0 : 5000),
-    });
-    await cache.get("k", async () => null, 0);
-
-    cache.seed("k", () => "known", 2000);
-    await expect(cache.get("k", async () => "loaded", 2000)).resolves.toBe("known");
-  });
 });
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -179,37 +139,5 @@ describe("withDeadline", () => {
         1,
       ),
     ).resolves.toBeNull();
-  });
-});
-
-describe("freshOrKept", () => {
-  const never = new Promise<string>(() => {});
-
-  it("takes the fresh answer when it lands in time", async () => {
-    await expect(
-      freshOrKept(Promise.resolve("fresh"), Promise.resolve("kept"), "none", 100),
-    ).resolves.toBe("fresh");
-  });
-
-  it("serves what was kept when the fresh answer is late", async () => {
-    vi.useFakeTimers();
-    try {
-      const found = freshOrKept(never, Promise.resolve("kept"), "none", 100);
-      await vi.advanceTimersByTimeAsync(100);
-      await expect(found).resolves.toBe("kept");
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it("serves the fallback when neither answered in time", async () => {
-    vi.useFakeTimers();
-    try {
-      const found = freshOrKept(never, never, "none", 100);
-      await vi.advanceTimersByTimeAsync(100);
-      await expect(found).resolves.toBe("none");
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });

@@ -1,13 +1,11 @@
 import type { Spec } from "@openspecs/nostr";
 import { withDeadline } from "./cache.server";
-import { corpus } from "./corpus.server";
+import { corpus, FIRST_WALK_MS } from "./corpus.server";
 import { pageOf } from "./pagination";
 import { type SearchDoc, searchDocs } from "./search";
 import { type SpecCard, toCard } from "./specs.server";
 import { topicsByFrequency } from "./topics";
 
-/** Only the first walk after a restart is ever waited on, and never for long. */
-const FIRST_WALK_MS = 5000;
 /** The best results, whose topics are worth narrowing to, rather than every loose match. */
 const TOPICS_FROM = 20;
 

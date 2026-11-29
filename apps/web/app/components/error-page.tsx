@@ -33,8 +33,19 @@ const missingKind = (error: unknown): MissingKind | null => {
   return named !== undefined && named in MISSING ? (named as MissingKind) : "page";
 };
 
-export const ErrorPage = ({ error }: { error: unknown }) => {
+const LOOKING = {
+  title: "Looking for this document",
+  body: "This server has not read it yet, so your browser is asking the relays for it.",
+};
+
+const FAILED = {
+  title: "Something went wrong",
+  body: "This server could not put the page together. Reloading in a moment usually works.",
+};
+
+export const ErrorPage = ({ error, looking = false }: { error: unknown; looking?: boolean }) => {
   const missing = missingKind(error);
+  const said = looking ? LOOKING : missing ? MISSING[missing] : FAILED;
   // Only in development, and only from a real throw: a stack is for whoever is
   // writing the page, never for whoever is reading it.
   const stack = import.meta.env.DEV && error instanceof Error ? error.stack : undefined;
@@ -45,14 +56,8 @@ export const ErrorPage = ({ error }: { error: unknown }) => {
         <p className="font-mono text-xs tracking-wide text-muted">
           {isRouteErrorResponse(error) ? error.status : "error"}
         </p>
-        <h1 className="mt-4 font-mono text-3xl font-medium tracking-tight">
-          {missing ? MISSING[missing].title : "The relays did not answer"}
-        </h1>
-        <p className="mt-4 max-w-xl font-serif text-lg leading-relaxed text-muted">
-          {missing
-            ? MISSING[missing].body
-            : "This page is built from relays, and they could not be reached. Reloading in a moment usually works."}
-        </p>
+        <h1 className="mt-4 font-mono text-3xl font-medium tracking-tight">{said.title}</h1>
+        <p className="mt-4 max-w-xl font-serif text-lg leading-relaxed text-muted">{said.body}</p>
         <Link
           to="/"
           className="mt-8 inline-block font-mono text-xs uppercase tracking-[0.16em] underline underline-offset-4"

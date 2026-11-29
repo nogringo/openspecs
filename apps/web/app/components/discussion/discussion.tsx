@@ -73,7 +73,7 @@ export type DiscussionProps = {
   canonical: string;
   /** The document author's own relays, resolved by the loader. */
   relays: string[];
-  /** What the server read, or null when the relays kept it waiting too long. */
+  /** What the server kept, or null when it kept nothing. */
   known: KnownDiscussion | null;
   /** When the document was last edited, or null if it never was. */
   revisedAt: number | null;

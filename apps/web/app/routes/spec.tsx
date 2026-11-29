@@ -1,14 +1,16 @@
 import type { MarkdownHeading } from "@openspecs/markdown";
 import {
   authorPath,
+  DEFAULT_RELAYS,
   parsePubkey,
+  relaySet,
   resolveNip05,
   specPath,
   toCoordinate,
   toNpub,
 } from "@openspecs/nostr";
-import { useEffect, useRef, useState } from "react";
-import { data, Link, redirect } from "react-router";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { data, isRouteErrorResponse, Link, redirect } from "react-router";
 import { AnnotatedDoc } from "~/components/annotated-doc";
 import { AuthorAvatar } from "~/components/author-avatar";
 import { CHROME } from "~/components/chrome";
@@ -31,14 +33,17 @@ import type { KnownDiscussion } from "~/lib/discussion";
 import { loadDiscussion } from "~/lib/discussion.server";
 import { NOT_FOUND_HEADERS, PAGE_HEADERS } from "~/lib/http";
 import { useLiveRevision } from "~/lib/live-revision";
+import { lookForSpec } from "~/lib/look-for-spec";
 import { publicOrigin } from "~/lib/origin.server";
 import { DISCUSSION_ID, oembedPath, ogImagePath, specForkPath } from "~/lib/paths";
 import type { LinkPreview } from "~/lib/preview";
 import { loadLinkPreviews } from "~/lib/preview.server";
 import { type Author, type Authors, authorName, shortNpub } from "~/lib/profile";
 import { loadAuthor, loadAuthors } from "~/lib/profile.server";
+import { authorsState, serverAuthorsState, subscribeAuthors, wantAuthors } from "~/lib/profiles";
+import { PUBLIC_RELAYS } from "~/lib/relays";
 import { discussionRelays, rebroadcastRelays } from "~/lib/relays.server";
-import type { SpecPage } from "~/lib/spec-page";
+import { type SpecPage, toPage } from "~/lib/spec-page";
 import { loadSpec } from "~/lib/specs.server";
 import type { Route } from "./+types/spec";
 
@@ -717,6 +722,86 @@ export default function Spec({ loaderData }: Route.ComponentProps) {
   );
 }
 
-export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
-  return <ErrorPage error={error} />;
+const subscribeNothing = () => () => {};
+
+const isMissingDocument = (error: unknown): boolean =>
+  isRouteErrorResponse(error) &&
+  error.status === 404 &&
+  (error.data as { missing?: string } | null)?.missing === "document";
+
+/**
+ * A document this server has not read: published a minute ago, or kept only
+ * where the corpus does not walk. The 404 stands for crawlers and for a page
+ * without script, and the reader's browser looks for it on the relays.
+ */
+const Unread = ({
+  error,
+  pubkey,
+  identifier,
+}: {
+  error: unknown;
+  pubkey: string;
+  identifier: string;
+}) => {
+  const inBrowser = useSyncExternalStore(
+    subscribeNothing,
+    () => true,
+    () => false,
+  );
+  const authors = useSyncExternalStore(subscribeAuthors, authorsState, serverAuthorsState);
+  const [found, setFound] = useState<SpecPage | null | undefined>(undefined);
+
+  useEffect(() => {
+    let live = true;
+    lookForSpec(pubkey, identifier)
+      .then((spec) => {
+        if (live) setFound(spec === null ? null : toPage(spec));
+      })
+      .catch(() => {
+        if (live) setFound(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [pubkey, identifier]);
+
+  useEffect(() => {
+    if (!found) return;
+    wantAuthors([found.pubkey]);
+    // The title the 404 set, which no loader is there to replace.
+    document.title = `${found.title} | Open Specs`;
+  }, [found]);
+
+  if (!inBrowser || found === null) return <ErrorPage error={error} />;
+  if (found === undefined) return <ErrorPage error={error} looking />;
+  return (
+    <Shell>
+      <main>
+        <Article
+          served={found}
+          author={authors[found.pubkey] ?? null}
+          previews={[]}
+          canonical={`${window.location.origin}${specPath(found)}`}
+          relays={relaySet(DEFAULT_RELAYS, PUBLIC_RELAYS)}
+          discussion={[]}
+          conversation={null}
+          known={null}
+          copyAuthors={{}}
+        />
+      </main>
+    </Shell>
+  );
+};
+
+export function ErrorBoundary({ error, params }: Route.ErrorBoundaryProps) {
+  const pubkey = parsePubkey(params.author);
+  if (pubkey === null || !isMissingDocument(error)) return <ErrorPage error={error} />;
+  return (
+    <Unread
+      key={`${pubkey}:${params.identifier}`}
+      error={error}
+      pubkey={pubkey}
+      identifier={params.identifier}
+    />
+  );
 }

@@ -8,6 +8,9 @@ import {
   latestByCoordinate,
   type NostrEvent,
   parseSpec,
+  READ_RELAYS,
+  type RelayList,
+  relaySet,
   SPEC_KIND,
   type Spec,
   type SyncOptions,
@@ -18,8 +21,11 @@ import {
 import { conversations } from "./conversations.server";
 import { covers, type Deletion, deletionOf, storedEvents } from "./store.server";
 
-/** As often as a page is considered fresh, so what is read from here is never older than one. */
-const REFRESH_MS = 60_000;
+/** How far behind the relays a page can be, since pages are drawn from here alone. */
+export const REFRESH_MS = 60_000;
+
+/** Only the first walk after a restart with nothing kept is ever waited on, and never for long. */
+export const FIRST_WALK_MS = 5000;
 
 /** A request is dated by its author's clock, which may run behind this one. */
 const CLOCK_SLACK_S = 3600;
@@ -36,6 +42,8 @@ export type CorpusOptions = {
   stored?: () => Promise<NostrEvent[]>;
   /** The deletion requests aimed at documents, which no walk asking for documents brings. */
   deletions?: (query: DeletionQuery) => Promise<NostrEvent[]>;
+  /** Where the authors held publish, which the read relays may not mirror. */
+  relayLists?: (pubkeys: string[]) => Promise<Map<string, RelayList>>;
 };
 
 const storedSpecs = async (): Promise<NostrEvent[]> =>
@@ -58,8 +66,9 @@ export const hasTag = (spec: Spec, name: string, value: string): boolean =>
   spec.event.tags.some((tag) => tag[0] === name && tag[1] === value);
 
 /**
- * Every document the read relays hold, kept by this server so that a reader is
- * never the one who waits for them. It is read whole once, then asked only what
+ * Every document the read relays hold, and the write relays of the authors found
+ * there, kept by this server so that a page is drawn from here and never from a
+ * relay. Each relay is read whole once, then asked only what
  * changed, and a document that drops off a relay stays here, across restarts
  * too once a database keeps it. Losing a document withdraws nothing: its author
  * does that with a blank revision, or with a deletion request, which is honoured.
@@ -69,11 +78,13 @@ export const createCorpus = (options: CorpusOptions = {}) => {
   const warm = options.warm ?? warmPages;
   const stored = options.stored ?? storedSpecs;
   const deletions = options.deletions ?? fetchSpecDeletions;
+  const relayLists = options.relayLists ?? fetchRelayLists;
   const live = new Map<string, Spec>();
   const requests = new Map<string, Deletion>();
+  /** Per relay, where its next ask for deletion requests starts. */
+  const deletionsSince = new Map<string, number>();
   let cursors: Cursors = {};
   let read = false;
-  let deletionsSince: number | undefined;
   let first: Promise<void> | null = null;
   let walking: Promise<void> | null = null;
 
@@ -93,25 +104,49 @@ export const createCorpus = (options: CorpusOptions = {}) => {
   };
 
   /**
-   * By coordinate as well on the first ask, for the requests that carry no `k`,
-   * then only what came since.
+   * By coordinate as well the first time a relay is asked, for the requests that
+   * carry no `k`, then only what came since. Relays asked at the same time share
+   * one query.
    */
-  const forgetDeleted = async (): Promise<void> => {
+  const forgetDeleted = async (relays: string[]): Promise<void> => {
     const asked = Math.floor(Date.now() / 1000);
-    const coordinates =
-      deletionsSince === undefined ? [...live.values()].map((spec) => toCoordinate(spec)) : [];
-    const found = await deletions({ since: deletionsSince, coordinates }).catch(() => null);
-    if (found === null) return;
-    deletionsSince = asked - CLOCK_SLACK_S;
-    for (const event of found) requests.set(event.id, deletionOf(event));
+    const bySince = new Map<number | undefined, string[]>();
+    for (const relay of relays) {
+      const since = deletionsSince.get(relay);
+      bySince.set(since, [...(bySince.get(since) ?? []), relay]);
+    }
+    await Promise.all(
+      [...bySince].map(async ([since, group]) => {
+        const coordinates = since === undefined ? [...live.values()].map(toCoordinate) : [];
+        const found = await deletions({ relays: group, since, coordinates }).catch(() => null);
+        if (found === null) return;
+        for (const relay of group) deletionsSince.set(relay, asked - CLOCK_SLACK_S);
+        for (const event of found) requests.set(event.id, deletionOf(event));
+      }),
+    );
     for (const [key, spec] of live) if (deleted(spec)) live.delete(key);
   };
 
-  const walk = async (): Promise<void> => {
-    const result = await sync({ cursors, onPage: keep });
+  const absorb = (result: SyncResult): void => {
     keep(result.specs);
     cursors = { ...cursors, ...result.cursors };
-    await forgetDeleted();
+  };
+
+  /** The write relays of the authors held, beyond the read relays already walked. */
+  const outboxes = async (): Promise<string[]> => {
+    const authors = [...new Set([...live.values()].map((spec) => spec.pubkey))];
+    const lists = await relayLists(authors).catch(() => new Map<string, RelayList>());
+    const walked = new Set(relaySet(READ_RELAYS));
+    return relaySet([...lists.values()].flatMap((list) => list.write)).filter(
+      (relay) => !walked.has(relay),
+    );
+  };
+
+  const walk = async (): Promise<void> => {
+    absorb(await sync({ cursors, onPage: keep }));
+    const elsewhere = await outboxes();
+    if (elsewhere.length > 0) absorb(await sync({ relays: elsewhere, cursors, onPage: keep }));
+    await forgetDeleted(relaySet(READ_RELAYS, elsewhere));
     read = true;
     warm([...live.values()]);
   };
@@ -158,11 +193,6 @@ export const createCorpus = (options: CorpusOptions = {}) => {
     /** As soon as a page of the first walk holds it, which is long before the walk ends. */
     spec: (pubkey: string, identifier: string): Spec | undefined =>
       live.get(keyOf(pubkey, identifier)),
-    /**
-     * Whether its author asked for this revision to be deleted, for a revision
-     * read off a relay that kept it anyway.
-     */
-    withdrawn: deleted,
     /**
      * Only once every relay has been read: before that a listing drawn from here
      * would pass for a short one.

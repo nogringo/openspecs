@@ -1,44 +1,26 @@
-import { fetchProfiles, PROFILE_KIND, type Profile, selectProfiles } from "@openspecs/nostr";
-import { freshOrKept } from "./cache.server";
+import { PROFILE_KIND, type Profile, selectProfiles } from "@openspecs/nostr";
+import { withDeadline } from "./cache.server";
 import { type Author, type Authors, toAuthor } from "./profile";
 import { storedEvents } from "./store.server";
 
+/** Short enough not to be felt should the database stall. */
 const DEADLINE_MS = 1000;
 
 const storedProfiles = async (pubkeys: string[]): Promise<Map<string, Profile>> =>
   selectProfiles(await storedEvents({ kinds: [PROFILE_KIND], authors: [...new Set(pubkeys)] }));
 
-/** Per key, the profile written last, whichever side read it. */
-const newestOf = (...found: Map<string, Profile>[]): Map<string, Profile> => {
-  const newest = new Map<string, Profile>();
-  for (const profiles of found) {
-    for (const [pubkey, profile] of profiles) {
-      const current = newest.get(pubkey);
-      if (current === undefined || profile.updatedAt > current.updatedAt) {
-        newest.set(pubkey, profile);
-      }
-    }
-  }
-  return newest;
-};
-
 /**
- * A profile is the one thing on the page the document does not carry, so it is
- * also the one thing a reader can be served without. `fetchProfiles` holds its
- * own cache, and the request that outran this deadline still fills it. Until
- * then the database answers with the profiles it kept, and a profile the
- * indexers no longer hold is still drawn from it.
+ * The profiles this server kept. The corpus walk reads them for everyone who
+ * writes, the conversation sweep for everyone who comments, and a key neither
+ * of them read is drawn as itself.
  *
- * A listing asks for every author at once: one filter, one round trip, however
- * many rows are on the page.
+ * A listing asks for every author at once: one query, however many rows are on
+ * the page.
  */
 export const loadAuthors = async (pubkeys: string[]): Promise<Authors> => {
-  const kept = storedProfiles(pubkeys);
-  const live = fetchProfiles(pubkeys).catch(() => new Map<string, Profile>());
-  const profiles = await freshOrKept(
-    Promise.all([live, kept]).then((found) => newestOf(...found)),
-    kept,
-    new Map(),
+  const profiles = await withDeadline(
+    storedProfiles(pubkeys).catch(() => new Map<string, Profile>()),
+    new Map<string, Profile>(),
     DEADLINE_MS,
   );
 

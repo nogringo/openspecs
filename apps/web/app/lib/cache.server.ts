@@ -11,33 +11,6 @@ export const withDeadline = <T>(work: Promise<T>, fallback: T, ms: number): Prom
     }),
   ]);
 
-/**
- * `fresh` when it lands before the deadline, and otherwise whatever `kept` had
- * answered by then. The database answers in milliseconds, so a page whose relays
- * are slow is drawn from what this server read before rather than from nothing.
- * `fresh` is expected to settle rather than reject.
- */
-export const freshOrKept = async <T>(
-  fresh: Promise<T>,
-  kept: Promise<T>,
-  fallback: T,
-  ms: number,
-): Promise<T> => {
-  let held = fallback;
-  kept.then(
-    (value) => {
-      held = value;
-    },
-    () => {},
-  );
-  const found = await withDeadline(
-    fresh.then((value) => ({ value })),
-    null,
-    ms,
-  );
-  return found === null ? held : found.value;
-};
-
 export type LoadCacheOptions<T> = {
   /** Entries kept before the least recently used one is dropped. */
   max: number;
@@ -63,7 +36,7 @@ type Entry<T> = {
 
 /**
  * A load through cache holding promises rather than values, so ten requests
- * landing on the same cold document make one relay query instead of ten.
+ * landing on the same cold link make one fetch instead of ten.
  * A rejected load is evicted, since caching a network failure for a minute
  * would turn a blip into an outage. A rejected refresh is not: the stale value
  * stays, and the next request tries again.
@@ -133,23 +106,6 @@ export const createLoadCache = <T>(options: LoadCacheOptions<T>) => {
       touch(key, entry);
       evictOldest();
       return entry.value;
-    },
-    /**
-     * A value this server already knows from elsewhere, held as if it had just
-     * expired: the next `get` serves it at once and loads behind it. A key that
-     * still holds something usable keeps it, and `known` is not even called.
-     */
-    seed: (key: string, known: () => T, now = Date.now()): void => {
-      const cached = entries.get(key);
-      if (cached && (cached.expiresAt > now || cached.staleUntil > now)) return;
-      const value = known();
-      touch(key, {
-        value: Promise.resolve(value),
-        expiresAt: now,
-        staleUntil: now + (options.staleMsFor?.(value) ?? options.staleMs ?? 0),
-        refreshing: false,
-      });
-      evictOldest();
     },
     clear: () => entries.clear(),
     get size() {

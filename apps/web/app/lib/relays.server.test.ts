@@ -17,7 +17,7 @@ vi.mock("./store.server", async (importOriginal) => ({
     store.events.filter((event) => matchFilter(filter, event)),
 }));
 
-import { discussionRelays } from "./relays.server";
+import { discussionRelays, rebroadcastRelays } from "./relays.server";
 
 const key = generateSecretKey();
 const pubkey = getPublicKey(key);
@@ -39,34 +39,26 @@ const listEvent = (write: string, read: string): NostrEvent =>
 afterEach(() => {
   nostr.fetchRelayList.mockReset();
   store.events = [];
-  vi.useRealTimers();
 });
 
 describe("discussionRelays", () => {
-  it("uses the list the indexers hold", async () => {
-    store.events = [listEvent("wss://old-write.example", "wss://old-read.example")];
-    nostr.fetchRelayList.mockResolvedValue({
-      write: ["wss://write.example/"],
-      read: ["wss://read.example/"],
-    });
+  it("hands over both sides of the list this server kept, and asks no indexer", async () => {
+    store.events = [listEvent("wss://write.example", "wss://read.example")];
 
     expect(await discussionRelays(pubkey)).toEqual(["wss://read.example/", "wss://write.example/"]);
+    expect(nostr.fetchRelayList).not.toHaveBeenCalled();
   });
 
-  it("falls back on the list it kept when the indexers hold none", async () => {
-    store.events = [listEvent("wss://write.example", "wss://read.example")];
-    nostr.fetchRelayList.mockResolvedValue({ write: [], read: [] });
-
-    expect(await discussionRelays(pubkey)).toEqual(["wss://read.example/", "wss://write.example/"]);
+  it("hands over nothing for an author whose list it never read", async () => {
+    expect(await discussionRelays(pubkey)).toEqual([]);
+    expect(nostr.fetchRelayList).not.toHaveBeenCalled();
   });
+});
 
-  it("answers from the list it kept when the indexers are slow", async () => {
-    vi.useFakeTimers();
+describe("rebroadcastRelays", () => {
+  it("puts the author's own write relays first", async () => {
     store.events = [listEvent("wss://write.example", "wss://read.example")];
-    nostr.fetchRelayList.mockReturnValue(new Promise(() => {}));
 
-    const relays = discussionRelays(pubkey);
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(await relays).toEqual(["wss://read.example/", "wss://write.example/"]);
+    expect((await rebroadcastRelays(pubkey))[0]).toBe("wss://write.example/");
   });
 });

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const nostr = vi.hoisted(() => ({ fetchSpec: vi.fn(), fetchSpecs: vi.fn() }));
-const held = vi.hoisted(() => ({ specs: [] as unknown[], read: true, withdrawn: [] as string[] }));
+const held = vi.hoisted(() => ({ specs: [] as unknown[], read: true }));
 
 vi.mock("@openspecs/nostr", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@openspecs/nostr")>()),
@@ -20,7 +20,6 @@ vi.mock("./corpus.server", async (importOriginal) => {
           (spec) => spec.pubkey === pubkey && spec.identifier === identifier,
         ),
       specs: () => (held.read ? (held.specs as Held[]) : undefined),
-      withdrawn: (spec: Held) => held.withdrawn.includes(spec.identifier),
     },
   };
 });
@@ -54,15 +53,11 @@ const specOf = (
   return spec;
 };
 
-const never = () => new Promise<never>(() => {});
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 afterEach(() => {
   nostr.fetchSpec.mockReset();
   nostr.fetchSpecs.mockReset();
   held.specs = [];
   held.read = true;
-  held.withdrawn = [];
 });
 
 describe("loadSpecs", () => {
@@ -86,21 +81,19 @@ describe("loadSpecs", () => {
     expect(cards.map((card) => card.identifier)).toEqual(["dm"]);
   });
 
-  it("serves an author's shelf from the corpus and asks their relays behind it", async () => {
+  it("serves an author's shelf from the corpus alone", async () => {
     held.specs = [specOf(ALICE, "mine", 1), specOf(BOB, "theirs", 1)];
-    nostr.fetchSpecs.mockImplementation(never);
 
     const cards = await loadSpecs({ author: ALICE }, 10);
     expect(cards.map((card) => card.identifier)).toEqual(["mine"]);
-    expect(nostr.fetchSpecs).toHaveBeenCalledTimes(1);
+    expect(nostr.fetchSpecs).not.toHaveBeenCalled();
   });
 
-  it("asks the relays while the corpus has not been read", async () => {
+  it("lists nothing while the corpus has not been read, rather than asking the relays", async () => {
     held.read = false;
-    nostr.fetchSpecs.mockResolvedValue([specOf(ALICE, "relayed", 1)]);
 
-    const cards = await loadSpecs({ topic: "unread" }, 10);
-    expect(cards.map((card) => card.identifier)).toEqual(["relayed"]);
+    await expect(loadSpecs({ topic: "unread" }, 10)).resolves.toEqual([]);
+    expect(nostr.fetchSpecs).not.toHaveBeenCalled();
   });
 });
 
@@ -115,51 +108,35 @@ describe("loadAllSpecs", () => {
     expect(nostr.fetchSpecs).not.toHaveBeenCalled();
   });
 
-  it("falls back to the relays' window when the corpus could not be read", async () => {
+  it("lists nothing when the corpus could not be read", async () => {
     held.read = false;
-    nostr.fetchSpecs.mockResolvedValue([specOf(ALICE, "relayed", 1)]);
 
-    const cards = await loadAllSpecs();
-    expect(cards.map((card) => card.identifier)).toEqual(["relayed"]);
-    expect(nostr.fetchSpecs).toHaveBeenCalledWith(
-      expect.objectContaining({ limit: LISTING_WINDOW * 2 }),
-    );
+    await expect(loadAllSpecs()).resolves.toEqual([]);
+    expect(nostr.fetchSpecs).not.toHaveBeenCalled();
   });
 });
 
 describe("loadSpec", () => {
-  it("serves a document the corpus holds without waiting on the relays", async () => {
+  it("serves a document the corpus holds, and asks no relay", async () => {
     held.specs = [specOf(ALICE, "held", 1)];
-    nostr.fetchSpec.mockImplementation(never);
 
     const cached = await loadSpec(ALICE, "held");
     expect(cached?.page.identifier).toBe("held");
-    expect(nostr.fetchSpec).toHaveBeenCalledTimes(1);
+    expect(nostr.fetchSpec).not.toHaveBeenCalled();
   });
 
-  it("keeps a known document when the relays answer nothing", async () => {
-    held.specs = [specOf(ALICE, "kept", 1)];
-    nostr.fetchSpec.mockResolvedValue(null);
+  it("finds nothing the corpus does not hold, without asking the relays", async () => {
+    nostr.fetchSpec.mockResolvedValue(specOf(ALICE, "elsewhere", 1));
 
-    await loadSpec(ALICE, "kept");
-    await flush();
-    await expect(loadSpec(ALICE, "kept")).resolves.not.toBeNull();
+    await expect(loadSpec(ALICE, "elsewhere")).resolves.toBeNull();
+    expect(nostr.fetchSpec).not.toHaveBeenCalled();
   });
 
-  it("refuses a revision its author asked to delete, which a relay kept anyway", async () => {
-    held.withdrawn = ["gone"];
-    nostr.fetchSpec.mockResolvedValue(specOf(ALICE, "gone", 1));
-
-    expect(await loadSpec(ALICE, "gone")).toBeNull();
-  });
-
-  it("serves the newer revision of the two", async () => {
+  it("serves the revision the corpus holds now, not the one it rendered before", async () => {
     held.specs = [specOf(ALICE, "revised", 1, [], "Held.")];
-    nostr.fetchSpec.mockResolvedValue(specOf(ALICE, "revised", 2, [], "Fetched."));
+    expect((await loadSpec(ALICE, "revised"))?.event.content).toBe("Held.");
 
-    await loadSpec(ALICE, "revised");
-    await flush();
-    const cached = await loadSpec(ALICE, "revised");
-    expect(cached?.event.content).toBe("Fetched.");
+    held.specs = [specOf(ALICE, "revised", 2, [], "Revised.")];
+    expect((await loadSpec(ALICE, "revised"))?.event.content).toBe("Revised.");
   });
 });

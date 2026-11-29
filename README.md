@@ -83,9 +83,10 @@ account and signs nothing.
 
 ## Stack
 
-React Router (framework mode) for SSR, TypeScript, Tailwind. Routes read specifications
-from relays directly, with a short lived cache. Postgres, Meilisearch and a relay indexer
-arrive later, once there is something to gain from them.
+React Router (framework mode) for SSR, TypeScript, Tailwind, Postgres. A request never
+reaches a relay: pages are drawn from the corpus the server keeps in memory and from
+Postgres, and work in the background reads the relays every minute. Meilisearch and a
+relay indexer arrive later, once there is something to gain from them.
 
 ## Development
 
@@ -121,8 +122,9 @@ docker compose up -d
 ```
 
 The database is what lets the server start from the documents it already knew, and keep
-the ones relays dropped. It is never what a page waits on: should it stop answering, the
-app reads the relays as it would without one. In development, with no `DATABASE_URL`, the
+the ones relays dropped, and where pages read names and relay lists from. It is never
+waited on for long: should it stop answering, pages are drawn from the corpus in memory
+alone. In development, with no `DATABASE_URL`, the
 app opens PGlite in `apps/web/.data/` instead, so nothing needs installing. After a change
 to `apps/web/app/lib/schema.server.ts`, `pnpm --filter @openspecs/web db:generate` writes
 the migration, which the app applies when it starts.

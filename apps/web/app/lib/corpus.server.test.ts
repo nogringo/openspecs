@@ -1,6 +1,9 @@
 import {
   type NostrEvent,
   parseSpec,
+  READ_RELAYS,
+  type RelayList,
+  relaySet,
   SPEC_KIND,
   type Spec,
   type SyncOptions,
@@ -11,6 +14,8 @@ import { createCorpus, hasTag } from "./corpus.server";
 
 const ALICE = "1336a17e161d0e8af2b68ee95ad2a479fc38bef96a17d6127ea02a40d28dd97e";
 const BOB = "2446a17e161d0e8af2b68ee95ad2a479fc38bef96a17d6127ea02a40d28dd97e";
+const OUTBOX = relaySet(["wss://alice.example"])[0] ?? "";
+const READ = relaySet(READ_RELAYS)[0] ?? "";
 
 let ids = 0;
 
@@ -37,8 +42,12 @@ const resultOf = (specs: Spec[]): SyncResult => ({
   cursors: { "wss://relay.example": { newestAt: 1, exhausted: true } },
 });
 
-/** No database and no deletion requests, unless a test hands some over. */
-const offline = { stored: async () => [], deletions: async () => [] };
+/** No database, no deletion requests and no relay lists, unless a test hands some over. */
+const offline = {
+  stored: async () => [],
+  deletions: async () => [],
+  relayLists: async () => new Map<string, RelayList>(),
+};
 
 const deletionOf = (pubkey: string, identifier: string, createdAt: number): NostrEvent => {
   ids += 1;
@@ -171,6 +180,37 @@ describe("createCorpus", () => {
   });
 });
 
+describe("createCorpus, on the authors' own relays", () => {
+  it("walks the write relays of the authors it holds, beyond the read relays", async () => {
+    const sync = vi.fn(async (options: SyncOptions) =>
+      options.relays === undefined
+        ? resultOf([specOf(ALICE, "nip-01", 1)])
+        : resultOf([specOf(ALICE, "only-mine", 2)]),
+    );
+    const relayLists = vi.fn(async () => new Map([[ALICE, { write: [OUTBOX, READ], read: [] }]]));
+    const corpus = createCorpus({ ...offline, sync, relayLists, warm: () => {} });
+
+    await corpus.start();
+    expect(relayLists).toHaveBeenCalledWith([ALICE]);
+    expect(sync.mock.calls[1]?.[0].relays).toEqual([OUTBOX]);
+    expect(
+      corpus
+        .specs()
+        ?.map((spec) => spec.identifier)
+        .sort(),
+    ).toEqual(["nip-01", "only-mine"]);
+  });
+
+  it("walks no further when the authors publish where it already reads", async () => {
+    const sync = vi.fn(async () => resultOf([specOf(ALICE, "nip-01", 1)]));
+    const relayLists = async () => new Map([[ALICE, { write: [READ], read: [] }]]);
+    const corpus = createCorpus({ ...offline, sync, relayLists, warm: () => {} });
+
+    await corpus.start();
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("createCorpus, with a database", () => {
   it("starts from what the database kept, before any relay answers", async () => {
     const sync = vi.fn(() => new Promise<SyncResult>(() => {}));
@@ -237,13 +277,16 @@ describe("createCorpus, with deletion requests", () => {
     const corpus = createCorpus({
       ...offline,
       sync: () => new Promise<SyncResult>(() => {}),
-      stored: async () => [specOf(BOB, "kept", 1).event, deletionOf(ALICE, "gone", 5)],
+      stored: async () => [
+        specOf(BOB, "kept", 1).event,
+        specOf(ALICE, "gone", 1).event,
+        deletionOf(ALICE, "gone", 5),
+      ],
       warm: () => {},
     });
 
     await corpus.start();
-    expect(corpus.withdrawn(specOf(ALICE, "gone", 1))).toBe(true);
-    expect(corpus.withdrawn(specOf(ALICE, "gone", 6))).toBe(false);
+    expect(corpus.specs()?.map((spec) => spec.identifier)).toEqual(["kept"]);
   });
 
   it("keeps a revision published after the request", async () => {
@@ -284,11 +327,48 @@ describe("createCorpus, with deletion requests", () => {
 
     await corpus.start();
     await vi.advanceTimersByTimeAsync(1000);
+    const relays = relaySet(READ_RELAYS);
     expect(deletions).toHaveBeenNthCalledWith(1, {
+      relays,
       since: undefined,
       coordinates: [`${SPEC_KIND}:${ALICE}:nip-01`],
     });
-    expect(deletions).toHaveBeenNthCalledWith(2, { since: 10_000 - 3600, coordinates: [] });
+    expect(deletions).toHaveBeenNthCalledWith(2, {
+      relays,
+      since: 10_000 - 3600,
+      coordinates: [],
+    });
+  });
+
+  it("asks a relay it walks for the first time by coordinate, whatever the others were asked", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000_000);
+    const deletions = vi.fn(async () => []);
+    const relayLists = vi
+      .fn<(pubkeys: string[]) => Promise<Map<string, RelayList>>>()
+      .mockResolvedValueOnce(new Map())
+      .mockResolvedValue(new Map([[ALICE, { write: [OUTBOX], read: [] }]]));
+    const corpus = createCorpus({
+      ...offline,
+      sync: async () => resultOf([specOf(ALICE, "nip-01", 1)]),
+      deletions,
+      relayLists,
+      warm: () => {},
+      refreshMs: 1000,
+    });
+
+    await corpus.start();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(deletions).toHaveBeenCalledWith({
+      relays: relaySet(READ_RELAYS),
+      since: 10_000 - 3600,
+      coordinates: [],
+    });
+    expect(deletions).toHaveBeenCalledWith({
+      relays: [OUTBOX],
+      since: undefined,
+      coordinates: [`${SPEC_KIND}:${ALICE}:nip-01`],
+    });
   });
 });
 

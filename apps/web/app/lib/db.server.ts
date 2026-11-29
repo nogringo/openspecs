@@ -22,7 +22,7 @@ export const reportDatabase = (error: unknown): void => {
     failing = false;
     return;
   }
-  if (!failing) console.error("Database unreachable, serving from the relays alone:", error);
+  if (!failing) console.error("Database unreachable, serving from memory alone:", error);
   failing = true;
 };
 
@@ -71,8 +71,9 @@ let failedAt = 0;
 
 /**
  * The database, migrated, or null when there is none to use. Nothing here can
- * stop a page from rendering: without a database the server reads the relays as
- * it always has. Without `DATABASE_URL`, only development gets one.
+ * stop a page from rendering: without a database it is drawn from the corpus in
+ * memory alone, with no names and no relay lists.
+ * Without `DATABASE_URL`, only development gets one.
  */
 export const database = (now = Date.now()): Promise<Db | null> => {
   if (opened === null && now - failedAt >= RETRY_MS) {

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const nostr = vi.hoisted(() => ({ fetchProfiles: vi.fn() }));
 const store = vi.hoisted(() => ({
   events: [] as import("@openspecs/nostr").NostrEvent[],
-  stalled: false,
+  stalls: (_filter: { kinds?: number[] }): boolean => false,
 }));
 
 vi.mock("@openspecs/nostr", async (importOriginal) => ({
@@ -16,7 +16,7 @@ vi.mock("./store.server", async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import("./store.server")>()),
     storedEvents: async (filter: Parameters<typeof matchFilter>[0]) =>
-      store.stalled
+      store.stalls(filter)
         ? new Promise(() => {})
         : store.events.filter((event) => matchFilter(filter, event)),
   };
@@ -30,7 +30,8 @@ const authorKey = generateSecretKey();
 const readerKey = generateSecretKey();
 const author = getPublicKey(authorKey);
 const reader = getPublicKey(readerKey);
-const named = getPublicKey(generateSecretKey());
+const namedKey = generateSecretKey();
+const named = getPublicKey(namedKey);
 
 const pageOf = (eventId: string) => ({ pubkey: author, identifier: "a-specification", eventId });
 const ROOT = { coordinate: `${SPEC_KIND}:${author}:a-specification`, pubkey: author };
@@ -38,36 +39,27 @@ const ROOT = { coordinate: `${SPEC_KIND}:${author}:a-specification`, pubkey: aut
 const comment = (content: string): NostrEvent =>
   finalizeEvent({ ...buildComment({ root: ROOT, content }), created_at: 10 }, readerKey);
 
-const profileOf = (name: string) => ({
-  name,
-  picture: null,
-  nip05: null,
-  website: null,
-  about: "",
-  lud16: null,
-  lud06: null,
-});
+const profileOf = (key: Uint8Array, name: string): NostrEvent =>
+  finalizeEvent({ kind: 0, content: JSON.stringify({ name }), tags: [], created_at: 1 }, key);
 
 afterEach(() => {
   nostr.fetchProfiles.mockReset();
   store.events = [];
-  store.stalled = false;
+  store.stalls = () => false;
   vi.useRealTimers();
 });
 
 describe("loadDiscussion", () => {
   it("hands over what this server kept, with the names of who wrote and who is named", async () => {
     const said = comment(`thanks nostr:${toNpub(named)}`);
-    store.events = [said];
-    nostr.fetchProfiles.mockImplementation(
-      async (keys: string[]) => new Map(keys.map((key) => [key, profileOf(key.slice(0, 4))])),
-    );
+    store.events = [said, profileOf(readerKey, "reader"), profileOf(namedKey, "named")];
 
     const known = await loadDiscussion(pageOf("a".repeat(64)));
 
     expect(known?.coordinate).toBe(ROOT.coordinate);
     expect(known?.events).toEqual([said]);
     expect(Object.keys(known?.authors ?? {}).sort()).toEqual([reader, named].sort());
+    expect(nostr.fetchProfiles).not.toHaveBeenCalled();
   });
 
   it("finds a kept reply that names nothing but the comment it answers", async () => {
@@ -85,20 +77,18 @@ describe("loadDiscussion", () => {
       authorKey,
     );
     store.events = [said, reply];
-    nostr.fetchProfiles.mockResolvedValue(new Map());
 
     const known = await loadDiscussion(pageOf("b".repeat(64)));
     expect(known?.events.map((event) => event.id).sort()).toEqual([said.id, reply.id].sort());
   });
 
   it("serves nothing when this server kept nothing", async () => {
-    nostr.fetchProfiles.mockResolvedValue(new Map());
     await expect(loadDiscussion(pageOf("c".repeat(64)))).resolves.toBeNull();
   });
 
   it("does not hold the page for a database that does not answer", async () => {
     vi.useFakeTimers();
-    store.stalled = true;
+    store.stalls = () => true;
 
     const known = loadDiscussion(pageOf("d".repeat(64)));
     await vi.advanceTimersByTimeAsync(1000);
@@ -108,7 +98,7 @@ describe("loadDiscussion", () => {
   it("serves the conversation without names rather than holding the page for them", async () => {
     vi.useFakeTimers();
     store.events = [comment("said")];
-    nostr.fetchProfiles.mockReturnValue(new Promise(() => {}));
+    store.stalls = (filter) => filter.kinds?.includes(0) ?? false;
 
     const known = loadDiscussion(pageOf("e".repeat(64)));
     await vi.advanceTimersByTimeAsync(1000);

@@ -11,9 +11,9 @@ export type LiveRevision = {
 };
 
 /**
- * A document page is served from a cache. This server refreshes its own copy
- * after a minute but serves one up to a day old while the fresh one is fetched,
- * and tells any cache in front of it to do the same, so the revision a reader
+ * A document page is served from a cache. This server reads a new revision
+ * within a minute, but tells any cache in front of it to serve a page up to a
+ * day old while it asks for a fresh one, so the revision a reader
  * arrives on is the one that was live when the cache was filled rather than the
  * one live now.
  *

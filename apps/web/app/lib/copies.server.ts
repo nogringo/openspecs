@@ -1,54 +1,43 @@
 import { type Spec, toCoordinate } from "@openspecs/nostr";
-import { createLoadCache, withDeadline } from "./cache.server";
-import { compareSelected, fetchCandidates, type KnownCopies, selectCopies } from "./copies";
-import { corpus, hasTag } from "./corpus.server";
-import { type CachedSpec, FRESH_MS, STALE_MS } from "./specs.server";
-
-/** Long enough for an answer that is usually already cached, short enough not to be felt. */
-const DEADLINE_MS = 1000;
+import { createLoadCache } from "./cache.server";
+import { compareSelected, type KnownCopies, selectCopies } from "./copies";
+import { corpus, hasTag, REFRESH_MS } from "./corpus.server";
+import type { CachedSpec } from "./specs.server";
 
 /**
- * Keyed on the revision, since the margin marks are measured against its text.
- * Copies come and go like documents do, so they expire like documents too.
+ * Keyed on the revision, since the margin marks are measured against its text,
+ * and kept as long as the corpus goes between two walks.
  */
-const cache = createLoadCache<KnownCopies>({ max: 500, ttlMs: FRESH_MS, staleMs: STALE_MS });
+const cache = createLoadCache<KnownCopies>({ max: 500, ttlMs: REFRESH_MS });
 
-/**
- * The same two questions `fetchCandidates` asks the read relays, asked of the
- * corpus that already holds their answers.
- */
-const candidatesOf = (shown: { pubkey: string; identifier: string }): Promise<Spec[]> => {
-  const known = corpus.specs();
-  if (known === undefined) return fetchCandidates(shown);
+/** The same two questions `fetchCandidates` asks the read relays, asked of the corpus. */
+const candidatesOf = (known: Spec[], shown: { pubkey: string; identifier: string }): Spec[] => {
   const coordinate = toCoordinate(shown);
-  return Promise.resolve(
-    known.filter((spec) => hasTag(spec, "d", shown.identifier) || hasTag(spec, "a", coordinate)),
+  return known.filter(
+    (spec) => hasTag(spec, "d", shown.identifier) || hasTag(spec, "a", coordinate),
   );
 };
 
-const findCopies = ({ page, event }: CachedSpec): Promise<KnownCopies> =>
-  cache.get(page.eventId, async () => {
-    const candidates = await candidatesOf(page);
-    const copies = selectCopies(candidates, page);
-    if (copies.length === 0) return { eventId: page.eventId, copies, spots: [], standings: {} };
-    const { spots, standings } = compareSelected(candidates, copies, {
-      content: event.content,
-      title: page.title,
-      npub: page.npub,
-      identifier: page.identifier,
-    });
-    return { eventId: page.eventId, copies, spots, standings };
+const findCopies = (known: Spec[], { page, event }: CachedSpec): KnownCopies => {
+  const candidates = candidatesOf(known, page);
+  const copies = selectCopies(candidates, page);
+  if (copies.length === 0) return { eventId: page.eventId, copies, spots: [], standings: {} };
+  const { spots, standings } = compareSelected(candidates, copies, {
+    content: event.content,
+    title: page.title,
+    npub: page.npub,
+    identifier: page.identifier,
   });
+  return { eventId: page.eventId, copies, spots, standings };
+};
 
 /**
  * Who else has written this document and where their copies differ, so the page
- * arrives with them rather than growing them after paint. Null when the relays
- * took longer than the deadline: the browser asks them itself then, and the work
- * started here still fills the cache for the next reader.
+ * arrives with them rather than growing them after paint. Null while the corpus
+ * has not been read: the browser asks the relays itself then.
  */
-export const loadCopies = (cached: CachedSpec): Promise<KnownCopies | null> =>
-  withDeadline(
-    findCopies(cached).catch(() => null),
-    null,
-    DEADLINE_MS,
-  );
+export const loadCopies = async (cached: CachedSpec): Promise<KnownCopies | null> => {
+  const known = corpus.specs();
+  if (known === undefined) return null;
+  return cache.get(cached.page.eventId, async () => findCopies(known, cached)).catch(() => null);
+};
