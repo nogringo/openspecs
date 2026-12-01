@@ -124,7 +124,19 @@ describe("parseSpec", () => {
       const spec = parseSpec(event);
       expect(spec).not.toBeNull();
       expect(spec?.isEmpty).toBe(true);
+      expect(spec?.isStub).toBe(true);
     }
+  });
+
+  it("flags a placeholder left in place of a document as a stub, not as empty", () => {
+    const placeholder = parseSpec(specEvent([["d", "gone"]], "(test event removed)"));
+    expect(placeholder?.isEmpty).toBe(false);
+    expect(placeholder?.isStub).toBe(true);
+
+    const written = parseSpec(
+      specEvent([["d", "here"]], "A relay keeps the events it is sent, and answers queries."),
+    );
+    expect(written?.isStub).toBe(false);
   });
 
   it("preserves an identifier that is not a clean slug", () => {

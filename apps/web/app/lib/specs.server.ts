@@ -73,14 +73,15 @@ export type SpecFilter = {
 
 /**
  * A blank document parses, because its author may simply not have written it
- * yet, but nothing worth reading is behind it. Listings are where that line is
- * drawn, rather than returning a short page of placeholders.
+ * yet, and so does one overwritten with "(removed)", but nothing worth reading
+ * is behind either. Listings are where that line is drawn, rather than
+ * returning a short page of placeholders.
  */
 const listingOf = (specs: Spec[], filter: SpecFilter, limit: number): SpecCard[] =>
   specs
     .filter(
       (spec) =>
-        !spec.isEmpty &&
+        !spec.isStub &&
         (!filter.topic || hasTag(spec, "t", filter.topic)) &&
         (filter.kind === undefined || hasTag(spec, "k", String(filter.kind))) &&
         (!filter.author || spec.pubkey === filter.author),

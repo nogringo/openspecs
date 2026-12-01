@@ -40,8 +40,8 @@ export type Copy = {
  * is the copy, and how it reads against this one, which the standing on its row
  * answers by looking at the text rather than by believing a tag.
  *
- * The document itself is dropped because it is the page, and blank ones the way
- * every listing drops them. Newest revision first, which is the order everything
+ * The document itself is dropped because it is the page, and blank or
+ * placeholder ones the way every listing drops them. Newest revision first, which is the order everything
  * else on this site lists in: any other order would be a ranking, and ranking
  * the versions of a document is the one call this site refuses to make.
  */
@@ -52,7 +52,7 @@ export const selectCopies = (
   const here = toCoordinate(shown);
   return specs
     .filter((spec) => {
-      if (spec.isEmpty) return false;
+      if (spec.isStub) return false;
       if (spec.pubkey === shown.pubkey && spec.identifier === shown.identifier) return false;
       if (spec.identifier === shown.identifier) return true;
       // Relays index an `a` tag's value and not the marker after it, so this is

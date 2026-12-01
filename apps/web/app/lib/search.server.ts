@@ -66,7 +66,7 @@ export const searchSpecs = async (search: SearchQuery): Promise<SearchPage> => {
   const scoped = held
     .filter(
       (spec) =>
-        !spec.isEmpty &&
+        !spec.isStub &&
         (search.topic === undefined || spec.topics.includes(search.topic)) &&
         (search.kind === undefined || spec.kinds.some((ref) => ref.kind === search.kind)),
     )

@@ -47,10 +47,19 @@ export type Spec = {
   /**
    * Nothing to render. Parsing still succeeds: a blank document is a real
    * document its author has not written yet, and rejecting it here would also
-   * reject drafts. Listings, feeds and the sitemap are what filter it out.
+   * reject drafts. Listings, feeds and the sitemap filter it out through `isStub`.
    */
   isEmpty: boolean;
+  /**
+   * Too short to be a document, blank included: what is left when an author
+   * withdraws by overwriting the text with a placeholder such as "(removed)".
+   * Listings skip it as they skip a blank one, its own page still shows it.
+   */
+  isStub: boolean;
 };
+
+/** Shorter than any real document the read relays held on 2026-12-01. */
+const STUB_LENGTH = 50;
 
 const humanize = (identifier: string): string => {
   const words = identifier
@@ -109,6 +118,7 @@ export const parseSpec = (input: unknown): Spec | null => {
   if (identifier === "") return null;
 
   const content = event.content;
+  const body = content.trim();
   const titleTag = tagValue(event, "title");
   const derived = titleTag === "" ? (firstHeading(content) ?? humanize(identifier)) : "";
   const summaryTag = tagValue(event, "summary");
@@ -131,7 +141,8 @@ export const parseSpec = (input: unknown): Spec | null => {
     createdAt: event.created_at,
     publishedAt: Number.isFinite(publishedAt) && publishedAt > 0 ? publishedAt : event.created_at,
     forks: parseForks(event),
-    isEmpty: content.trim() === "",
+    isEmpty: body === "",
+    isStub: body.length < STUB_LENGTH,
   };
 };
 

@@ -35,6 +35,10 @@ const specOf = (identifier: string, tags: string[][], content: string): Spec => 
 
 const asked = { page: 1, pageSize: 20, topicsShown: 5 };
 
+const DM = "A direct message is sealed, then wrapped, before any relay sees it.";
+const RELAY = "A relay keeps the events it is sent and answers what it is asked.";
+const ELSEWHERE = "Nothing to see here, this document is about something else.";
+
 afterEach(() => {
   held.specs = [];
   held.read = true;
@@ -43,20 +47,21 @@ afterEach(() => {
 describe("searchSpecs", () => {
   it("answers from the corpus, without the bodies", async () => {
     held.specs = [
-      specOf("dm", [["t", "chat"]], "A direct message is sealed."),
-      specOf("other", [], "Nothing to see."),
+      specOf("dm", [["t", "chat"]], DM),
+      specOf("other", [], ELSEWHERE),
       specOf("blank", [], ""),
+      specOf("removed", [], "(test event removed)"),
     ];
 
     const found = await searchSpecs({ ...asked, query: "direct message" });
     expect(found.rows.map((row) => row.identifier)).toEqual(["dm"]);
-    expect(found.rows[0]?.excerpt).toBe("A direct message is sealed.");
+    expect(found.rows[0]?.excerpt).toBe(DM);
     expect(found.rows[0]).not.toHaveProperty("content");
     expect(found.documents).toBe(2);
   });
 
   it("offers the topics of what it found", async () => {
-    held.specs = [specOf("a", [["t", "chat"]], "relay"), specOf("b", [["t", "media"]], "Nothing.")];
+    held.specs = [specOf("a", [["t", "chat"]], RELAY), specOf("b", [["t", "media"]], ELSEWHERE)];
 
     const found = await searchSpecs({ ...asked, query: "relay" });
     expect(found.topics).toEqual(["chat"]);
@@ -70,10 +75,10 @@ describe("searchSpecs", () => {
           ["t", "chat"],
           ["k", "14"],
         ],
-        "relay",
+        RELAY,
       ),
-      specOf("b", [["t", "chat"]], "relay"),
-      specOf("c", [["k", "14"]], "relay"),
+      specOf("b", [["t", "chat"]], RELAY),
+      specOf("c", [["k", "14"]], RELAY),
     ];
 
     const found = await searchSpecs({ ...asked, query: "relay", topic: "chat", kind: 14 });
@@ -81,7 +86,7 @@ describe("searchSpecs", () => {
   });
 
   it("pages the results", async () => {
-    held.specs = Array.from({ length: 5 }, (_, index) => specOf(`d${index}`, [], "relay"));
+    held.specs = Array.from({ length: 5 }, (_, index) => specOf(`d${index}`, [], RELAY));
 
     const found = await searchSpecs({ ...asked, query: "relay", page: 2, pageSize: 2 });
     expect(found.rows).toHaveLength(2);

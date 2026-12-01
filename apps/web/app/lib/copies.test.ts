@@ -12,7 +12,12 @@ const HERE = `${SPEC_KIND}:${SHOWN.pubkey}:${SHOWN.identifier}`;
 
 const specOf = (
   pubkey: string,
-  { identifier = SHOWN.identifier, content = "text", createdAt = 1, tags = [] as string[][] } = {},
+  {
+    identifier = SHOWN.identifier,
+    content = "A paragraph long enough to be read as a document of its own.",
+    createdAt = 1,
+    tags = [] as string[][],
+  } = {},
 ): Spec => {
   const spec = parseSpec({
     id: `${pubkey.slice(0, 4)}${createdAt}`.padEnd(64, "0"),
@@ -35,8 +40,9 @@ describe("selectCopies", () => {
     expect(copies.map((copy) => copy.pubkey)).toEqual([OTHER]);
   });
 
-  it("drops blank records, the way listings do", () => {
+  it("drops blank and placeholder records, the way listings do", () => {
     expect(selectCopies([specOf(OTHER, { content: "  " })], SHOWN)).toEqual([]);
+    expect(selectCopies([specOf(THIRD, { content: "(removed)" })], SHOWN)).toEqual([]);
   });
 
   it("takes a copy that renamed itself, on the strength of its tag", () => {

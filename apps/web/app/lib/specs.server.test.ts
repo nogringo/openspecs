@@ -37,7 +37,7 @@ const specOf = (
   identifier: string,
   createdAt: number,
   tags: string[][] = [],
-  content = "A paragraph.",
+  content = "A paragraph long enough to be read as a document of its own.",
 ): Spec => {
   ids += 1;
   const spec = parseSpec({
@@ -67,6 +67,7 @@ describe("loadSpecs", () => {
       specOf(BOB, "new", 3, [["t", "nostr"]]),
       specOf(BOB, "other", 2, [["t", "git"]]),
       specOf(ALICE, "blank", 4, [["t", "nostr"]], ""),
+      specOf(BOB, "removed", 5, [["t", "nostr"]], "(test event removed)"),
     ];
 
     const cards = await loadSpecs({ topic: "nostr" }, 10);
