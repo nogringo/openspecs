@@ -24,7 +24,7 @@ vi.mock("./store.server", async (importOriginal) => {
 
 import { buildComment, COMMENT_KIND, type NostrEvent, SPEC_KIND, toNpub } from "@openspecs/nostr";
 import { finalizeEvent, generateSecretKey, getPublicKey } from "nostr-tools/pure";
-import { loadDiscussion } from "./discussion.server";
+import { hasCommented, loadDiscussion } from "./discussion.server";
 
 const authorKey = generateSecretKey();
 const readerKey = generateSecretKey();
@@ -103,5 +103,24 @@ describe("loadDiscussion", () => {
     const known = loadDiscussion(pageOf("e".repeat(64)));
     await vi.advanceTimersByTimeAsync(1000);
     await expect(known).resolves.toMatchObject({ authors: {} });
+  });
+});
+
+describe("hasCommented", () => {
+  it("knows a key by a comment it signed, and not by a profile alone", async () => {
+    store.events = [comment("said"), profileOf(namedKey, "named")];
+
+    expect(await hasCommented(reader)).toBe(true);
+    expect(await hasCommented(named)).toBe(false);
+  });
+
+  it("answers no rather than holding the page for a database that does not answer", async () => {
+    vi.useFakeTimers();
+    store.events = [comment("said")];
+    store.stalls = () => true;
+
+    const known = hasCommented(reader);
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(known).resolves.toBe(false);
   });
 });

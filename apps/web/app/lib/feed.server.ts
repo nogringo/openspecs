@@ -1,5 +1,6 @@
 import { authorPath, parsePubkey } from "@openspecs/nostr";
 import { data } from "react-router";
+import { hasCommented } from "./discussion.server";
 import { atomXml, type FeedItem, type FeedMeta, rssXml } from "./feed";
 import { parseSpecFilter } from "./filter";
 import { NOT_FOUND_HEADERS } from "./http";
@@ -83,7 +84,7 @@ export const authorFeedResponse = async (
   const [author, specs] = await Promise.all([loadAuthor(pubkey), loadAuthorSpecs(pubkey)]);
   // The same rule the page follows: a key with nothing behind it is not an
   // author here, so it is not something to subscribe to either.
-  if (author === null && specs.length === 0) {
+  if (author === null && specs.length === 0 && !(await hasCommented(pubkey))) {
     throw data("Not found", { status: 404, headers: NOT_FOUND_HEADERS });
   }
 

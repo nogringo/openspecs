@@ -1,5 +1,6 @@
 import { parsePubkey } from "@openspecs/nostr";
 import { data } from "react-router";
+import { hasCommented } from "~/lib/discussion.server";
 import { NOT_FOUND_HEADERS } from "~/lib/http";
 import { authorOgImage } from "~/lib/og.server";
 import { loadAuthor } from "~/lib/profile.server";
@@ -16,7 +17,7 @@ export async function loader({ params }: Route.LoaderArgs) {
   if (pubkey === null) throw data("Not found", { status: 404, headers: NOT_FOUND_HEADERS });
 
   const [author, specs] = await Promise.all([loadAuthor(pubkey), loadAuthorSpecs(pubkey)]);
-  if (author === null && specs.length === 0) {
+  if (author === null && specs.length === 0 && !(await hasCommented(pubkey))) {
     throw data("Not found", { status: 404, headers: NOT_FOUND_HEADERS });
   }
 

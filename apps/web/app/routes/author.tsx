@@ -22,6 +22,7 @@ import { SpecRow } from "~/components/spec-row";
 import { unblock, useBlocked, useShown } from "~/lib/blocked";
 import { withDeadline } from "~/lib/cache.server";
 import { keyTextColor } from "~/lib/color";
+import { hasCommented } from "~/lib/discussion.server";
 import { parsePage } from "~/lib/filter";
 import { NOT_FOUND_HEADERS, PAGE_HEADERS } from "~/lib/http";
 import { likeKey, useLikes } from "~/lib/likes";
@@ -70,8 +71,9 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   const [author, shelf] = await Promise.all([loadAuthor(pubkey), loadAuthorSpecs(pubkey)]);
   // A key with neither a document nor a profile is not a page. Relays hold
   // millions of them, and every one would be an empty page to be crawled. The
-  // whole shelf is what decides it, never the page of it being read.
-  if (author === null && shelf.length === 0) {
+  // whole shelf is what decides it, never the page of it being read. A comment
+  // shown here makes one, since its byline links to this page.
+  if (author === null && shelf.length === 0 && !(await hasCommented(pubkey))) {
     throw data({ missing: "author" }, { status: 404, headers: NOT_FOUND_HEADERS });
   }
 

@@ -30,6 +30,16 @@ const storedDiscussion = (pointer: DiscussionPointer): Promise<NostrEvent[]> =>
     (await Promise.all(filters.map(storedEvents))).flat(),
   ).catch(() => []);
 
+/** A comment this server holds is one a page shows, with a link to whoever signed it. */
+export const hasCommented = async (pubkey: string): Promise<boolean> => {
+  const found = await withDeadline(
+    storedEvents({ kinds: [COMMENT_KIND], authors: [pubkey], limit: 1 }),
+    [],
+    DEADLINE_MS,
+  );
+  return found.length > 0;
+};
+
 /**
  * The conversation about a document as this server kept it. The relays are read
  * behind every page at once (`conversations.server`), never for one: the browser
