@@ -159,6 +159,11 @@ html {
     text-decoration-color: currentColor;
   }
 
+  /* A relative link the renderer could not place: its text, with nothing to follow. */
+  .doc a:not([href]) {
+    text-decoration: none;
+  }
+
   /*
    * A key someone was addressed by. Set in the monospace of every other
    * identifier on the page, and underlined only on hover: a thread that opens on

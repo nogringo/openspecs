@@ -158,6 +158,41 @@ describe("links and images", () => {
     expect(html("[x](#motivation)")).toContain('<a href="#motivation">x</a>');
   });
 
+  it("leaves a relative link nothing places with nowhere to go", () => {
+    const out = html("see [NIP-11](11.md) and [the tests](/tests/02.md?raw=1)");
+    expect(out).toContain("see <a>NIP-11</a> and <a>the tests</a>");
+  });
+
+  it("points a relative link wherever the resolver says, with the text it was given", () => {
+    const asked: string[][] = [];
+    const out = html("[NIP-11](./11.md#limits) and [other](other.md)", {
+      relativeHref: (target, text) => {
+        asked.push([target, text]);
+        return target === "other.md" ? null : "/spec/x/nip-11#limits";
+      },
+    });
+    expect(asked).toEqual([
+      ["./11.md#limits", "NIP-11"],
+      ["other.md", "other"],
+    ]);
+    expect(out).toContain('<a href="/spec/x/nip-11#limits">NIP-11</a> and <a>other</a>');
+  });
+
+  it("asks no resolver about anchors, hosts or schemes", () => {
+    const asked: string[] = [];
+    html("[a](#motivation) [b](//example.com/x) [c](https://example.com) [d](nostr:npub1x)", {
+      relativeHref: (target) => {
+        asked.push(target);
+        return null;
+      },
+    });
+    expect(asked).toEqual([]);
+  });
+
+  it("places a relative link written as a reference too", () => {
+    expect(html("as in [one][01].\n\n[01]: ./01.md")).toContain("<p>as in <a>one</a>.</p>");
+  });
+
   it("defers images", () => {
     expect(html("![alt](https://example.com/a.png)")).toContain(
       '<img src="https://example.com/a.png" alt="alt" loading="lazy" decoding="async">',

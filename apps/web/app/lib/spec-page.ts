@@ -1,4 +1,9 @@
-import { type Highlighter, type MarkdownHeading, renderMarkdown } from "@openspecs/markdown";
+import {
+  type Highlighter,
+  type MarkdownHeading,
+  type RenderOptions,
+  renderMarkdown,
+} from "@openspecs/markdown";
 import {
   parseCoordinate,
   type Spec,
@@ -90,7 +95,10 @@ export type SpecPage = {
  * request. The raw document is left behind: sending both would double the
  * payload of every page for no reader.
  */
-export const toPage = (spec: Spec, colours: { highlight?: Highlighter } = {}): SpecPage => {
+export const toPage = (
+  spec: Spec,
+  served: { highlight?: Highlighter; relativeHref?: RenderOptions["relativeHref"] } = {},
+): SpecPage => {
   const { html, headings, links } = renderMarkdown(spec.content, {
     title: spec.title,
     // Without names: a body is rendered here on the server and again in the
@@ -99,9 +107,11 @@ export const toPage = (spec: Spec, colours: { highlight?: Highlighter } = {}): S
     mention: mentionResolver({}),
     // Given by the server only: a newer revision swapped in by the browser reads
     // plain, which is the price of not sending the grammars to every reader.
-    highlight: colours.highlight,
+    highlight: served.highlight,
     // A kind the document covers itself would lead to a list headed by this page.
     kindHref: (kind) => (spec.kinds.some((ref) => ref.kind === kind) ? null : specsPath({ kind })),
+    // Given by the server only, which knows what the corpus holds.
+    relativeHref: served.relativeHref,
   });
   return {
     kind: spec.event.kind,

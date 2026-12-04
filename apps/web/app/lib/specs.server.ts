@@ -3,6 +3,7 @@ import type { NostrEvent } from "@openspecs/nostr";
 import { type Spec, type SpecKindRef, specPath, toNpub } from "@openspecs/nostr";
 import { createLoadCache, withDeadline } from "./cache.server";
 import { corpus, FIRST_WALK_MS, hasTag } from "./corpus.server";
+import { relativeHrefFor } from "./relative-href";
 import { type SpecPage, toPage } from "./spec-page";
 
 export type { SpecPage };
@@ -17,8 +18,8 @@ export type CachedSpec = { page: SpecPage; event: NostrEvent };
 /** Keyed on the revision, which never changes, so nothing here expires but by room. */
 const rendered = createLoadCache<CachedSpec>({ max: 500, ttlMs: Number.POSITIVE_INFINITY });
 
-const render = (spec: Spec): CachedSpec => ({
-  page: toPage(spec, { highlight: highlighter }),
+const render = (spec: Spec, held: Spec[]): CachedSpec => ({
+  page: toPage(spec, { highlight: highlighter, relativeHref: relativeHrefFor(spec.pubkey, held) }),
   event: spec.event,
 });
 
@@ -31,7 +32,11 @@ const corpusRead = (): Promise<void> => withDeadline(corpus.start(), undefined, 
 export const loadSpec = async (pubkey: string, identifier: string): Promise<CachedSpec | null> => {
   await corpusRead();
   const spec = corpus.spec(pubkey, identifier);
-  return spec === undefined ? null : rendered.get(spec.event.id, async () => render(spec));
+  if (spec === undefined) return null;
+  const held = corpus.specs();
+  // Not kept before the corpus is read whole: its links would miss what is not read yet.
+  if (held === undefined) return render(spec, []);
+  return rendered.get(spec.event.id, async () => render(spec, held));
 };
 
 export type SpecCard = {

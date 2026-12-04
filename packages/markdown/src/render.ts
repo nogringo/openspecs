@@ -57,6 +57,14 @@ export type RenderOptions = {
    * cover which kinds. Left out, or answering null, the span stays plain code.
    */
   kindHref?: (kind: number) => string | null;
+  /**
+   * Where a link written as a relative path points, given the path and the
+   * link's text. An event has no address of its own to resolve one against, so
+   * a path the caller cannot place, or any path when this is left out, loses its
+   * href the way a scripting link does, rather than leading to a page that does
+   * not exist. The `<a>` stays, so a diff still reads it as the same link.
+   */
+  relativeHref?: (target: string, text: string) => string | null;
 };
 
 const HEADINGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6"]);
@@ -125,6 +133,20 @@ const collectLinks = (links: Set<string>) => (tree: Root) => {
     if (node.tagName !== "a") return;
     const href = String(node.properties.href ?? "");
     if (/^https?:\/\//i.test(href)) links.add(href);
+  });
+};
+
+/** Anything but a scheme, a host or an anchor into the document itself. */
+const RELATIVE = /^(?![a-z][a-z0-9+.-]*:|\/\/|#)/i;
+
+const placeRelativeLinks = (resolve: RenderOptions["relativeHref"]) => (tree: Root) => {
+  visit(tree, "element", (node: Element) => {
+    const href = node.properties.href;
+    if (node.tagName !== "a" || typeof href !== "string" || !RELATIVE.test(href)) return;
+
+    const placed = resolve?.(href, textOf(node)) ?? null;
+    if (placed === null) delete node.properties.href;
+    else node.properties.href = placed;
   });
 };
 
@@ -353,6 +375,8 @@ export const renderMarkdown = (content: string, options: RenderOptions = {}): Re
     // After the collection, or the permalink sign would read as heading text.
     .use(rehypeAutolinkHeadings, linkHeadings(headings))
     .use(collectLinks, links)
+    // Before the mentions and kinds, whose links are this site's own paths.
+    .use(placeRelativeLinks, options.relativeHref)
     // After the collection: a mention is a reference to a key, not a cited link.
     .use(drawMentions, options.mention)
     // After the mentions: a reference already written as a link keeps its text.
