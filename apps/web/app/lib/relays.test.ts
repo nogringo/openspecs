@@ -281,7 +281,7 @@ describe("documentRelays", () => {
    * would otherwise publish somewhere this site's loader never reads, and no
    * mirror would ever find the document to copy it.
    */
-  it("always reaches the relays this site and the crawler read", async () => {
+  it("always reaches the relays this server reads", async () => {
     const relays = await documentRelays(ME);
     expect(relays).toEqual(expect.arrayContaining(nostr.DEFAULT_RELAYS));
   });

@@ -18,6 +18,7 @@ import {
   syncSpecs,
   toCoordinate,
 } from "@openspecs/nostr";
+import { archive } from "./archive.server";
 import { conversations } from "./conversations.server";
 import { covers, type Deletion, deletionOf, storedEvents } from "./store.server";
 
@@ -59,6 +60,7 @@ const warmPages = (specs: Spec[]): void => {
   void fetchProfiles(authors);
   void fetchRelayLists(authors);
   void conversations.sweep(specs);
+  void archive.keep(specs);
 };
 
 /** Matched the way a relay matches a tag filter: the value exactly as published. */

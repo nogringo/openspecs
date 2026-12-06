@@ -1,3 +1,4 @@
+import { IMPORT_KEYS } from "@openspecs/nostr";
 import { describe, expect, it } from "vitest";
 import { loadManifest, loadManifests } from "../src/manifest.ts";
 
@@ -15,6 +16,11 @@ describe("loadManifests", () => {
     const keys = corpora.map((corpus) => corpus.pubkey);
     expect(keys.every((key) => /^[0-9a-f]{64}$/.test(key))).toBe(true);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("has every key on the list of those whose documents are not copied elsewhere", async () => {
+    const keys = (await loadManifests()).map((corpus) => corpus.pubkey);
+    expect([...IMPORT_KEYS].sort()).toEqual(keys.sort());
   });
 
   it("names a document once, and a file once", async () => {

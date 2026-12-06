@@ -7,7 +7,7 @@ import type { Corpus } from "./manifest.ts";
 /** One variable per corpus, so a key can only ever sign the corpus it was made for. */
 export const keyVariable = (name: string): string => `OPENSPECS_IMPORT_KEY_${name.toUpperCase()}`;
 
-/** An nsec, or the same key in hex, which is what the crawler takes for its own key. */
+/** An nsec, or the same key in hex, which is what the archivist key is given as. */
 const toSecret = (value: string): Uint8Array | null => {
   if (/^[0-9a-f]{64}$/i.test(value)) return hexToBytes(value.toLowerCase());
   try {

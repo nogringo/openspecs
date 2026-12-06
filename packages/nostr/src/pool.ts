@@ -74,3 +74,75 @@ export const queryRelays = async (
   if (events.length > 0) listener?.(events);
   return events;
 };
+
+/** Longer than a page waits: only background work reads a relay whole. */
+const READ_TIMEOUT_MS = 15_000;
+const READ_PAGE = 200;
+const READ_MAX_PAGES = 100;
+
+/** One page, or null when the relay was away, refused, or never said it was done. */
+const askRelay = async (
+  relay: string,
+  filter: Filter,
+  options: RelayOptions,
+): Promise<NostrEvent[] | null> => {
+  const timeoutMs = options.timeoutMs ?? READ_TIMEOUT_MS;
+  const connection = await (options.pool ?? relayPool())
+    .ensureRelay(relay, { connectionTimeout: timeoutMs })
+    .catch(() => null);
+  if (connection === null) return null;
+
+  const events: NostrEvent[] = [];
+  const answered = await new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => subscription.close(), timeoutMs);
+    const settle = (done: boolean) => {
+      clearTimeout(timer);
+      resolve(done);
+    };
+    const subscription = connection.subscribe([filter], {
+      onevent: (event) => events.push(event),
+      oneose: () => {
+        settle(true);
+        subscription.close();
+      },
+      onclose: () => settle(false),
+      // Past our own deadline: nostr-tools calls `oneose` when its timer runs out too.
+      eoseTimeout: timeoutMs * 2,
+    });
+  });
+  if (events.length > 0) listener?.(events);
+  return answered ? events : null;
+};
+
+/**
+ * Everything one relay holds for a filter, or null when it did not answer to the
+ * end. `queryRelays` reads a relay that is down as one that holds nothing, which
+ * is the wrong thing to believe before sending it what it seems to lack.
+ */
+export const readRelay = async (
+  relay: string,
+  filter: Filter,
+  options: RelayOptions & { pageSize?: number } = {},
+): Promise<NostrEvent[] | null> => {
+  const seen = new Map<string, NostrEvent>();
+  let until: number | undefined;
+  for (let page = 0; page < READ_MAX_PAGES; page++) {
+    const events = await askRelay(
+      relay,
+      {
+        ...filter,
+        limit: options.pageSize ?? READ_PAGE,
+        ...(until === undefined ? {} : { until }),
+      },
+      options,
+    );
+    if (events === null) return null;
+    const fresh = events.filter((event) => !seen.has(event.id));
+    if (fresh.length === 0) break;
+    for (const event of fresh) seen.set(event.id, event);
+    // Inclusive, and ended by an empty page rather than a short one, for the
+    // reasons `syncSpecs` gives.
+    until = Math.min(...events.map((event) => event.created_at));
+  }
+  return [...seen.values()];
+};

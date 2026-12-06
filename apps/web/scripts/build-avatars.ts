@@ -18,7 +18,7 @@ import { keyTextHex } from "../app/lib/color.ts";
  * it, a corpus read at the distance a background is read from. A mirror is
  * coloured by its own key, the same rule the app follows wherever that key
  * appears. The archivist stays on paper: it has no reputation to carry, and its
- * key belongs to whoever runs the crawler.
+ * key belongs to whoever runs the server.
  */
 const here = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);

@@ -27,6 +27,17 @@ export const DEFAULT_RELAYS = [
  */
 export const IMPORT_RELAYS = ["wss://relay.openspecs.uid.ovh"];
 
+/**
+ * The keys that sign the mirrored specifications, one per manifest of the
+ * importer. Their documents are never copied off the relay above, nor archived:
+ * they stay where this project can still take them back.
+ */
+export const IMPORT_KEYS = [
+  "2b39b4ffe62933df970e19366c22c1e092f953f83fcfed754e0f04d5a3b459f9",
+  "1336a17e161d0e8af2b68ee95ad2a479fc38bef96a17d6127ea02a40d28dd97e",
+  "d1678e7ef965374bbea308a1215609a78376dc158277a7d657680f9d5efd5c38",
+];
+
 /** Everything a reader is shown comes from one of these. */
 export const READ_RELAYS = [...DEFAULT_RELAYS, ...IMPORT_RELAYS];
 

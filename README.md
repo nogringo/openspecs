@@ -15,13 +15,14 @@ The server renders pages, indexes content and serves search, but every document 
 relays as a signed event. If this project's servers disappear, nothing goes with them:
 the documents stay on relays under their authors' signatures, any client that reads kind
 30817 can still show them, and anyone can copy them elsewhere, from the rebroadcast
-button on a page or by running the crawler.
+button on a page or by running this app with mirrors of their own.
 
 Two rules follow from this, and they are load bearing:
 
 1. **No server writes.** Every mutation is a Nostr event signed in the browser and
-   published straight to relays. The backend only observes. There is no `action` export
-   anywhere in the app.
+   published straight to relays. There is no `action` export anywhere in the app. What
+   the backend can publish, when its operator asks for it, is copies of what authors
+   already signed: see [Keeping documents alive](#keeping-documents-alive).
 2. **No server-only state.** Anything that matters (approvals, forks, status, revisions)
    must exist as a Nostr event. The database is a recomputable projection, never an
    origin.
@@ -146,27 +147,21 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
 ## Keeping documents alive
 
 A document lives exactly as long as some relay keeps it, and no relay owes anyone
-that. The crawler in `apps/crawler` reads every document from the relays this app
-queries and copies what is missing to others, over NIP-77 so only what a relay
-lacks travels. Copying needs no key and no account: a document carries its
-author's signature, and every relay checks it.
-
-Running one has nothing to do with hosting the site, and needs no port open:
-
-```sh
-cd infra
-docker compose -f docker-compose.crawler.yml up -d
-```
-
-The useful part is naming your own relay, in `OPENSPECS_CRAWLER_MIRRORS`. A
-corpus copied by many operators is one none of them can decide to drop.
+that. Name relays in `OPENSPECS_MIRRORS` and the app copies to them what they lack, in
+the background, every five minutes. Copying needs no key and no account: a document
+carries its author's signature, and every relay checks it. A corpus copied by many
+operators is one none of them can decide to drop.
 
 Copying keeps documents alive but not their history: a document is an addressable
 event, relays keep one revision of one, and an edit erases what it said before.
-A crawler given a key in `OPENSPECS_CRAWLER_ARCHIVIST_KEY` also archives, in the
-sense of [kind 1349][snapshots]: each revision it reads is wrapped in a regular
-event, which relays keep. The key signs the wrapper and proves only who archived
-a version, since the document inside keeps its author's own signature.
+Given a key in `OPENSPECS_ARCHIVIST_KEY`, the app also archives, in the sense of
+[kind 1349][snapshots]: each revision it reads is wrapped in a regular event, which
+relays keep. The key signs the wrapper and proves only who archived a version, since
+the document inside keeps its author's own signature.
+
+Both are empty by default, and then the app publishes nothing. Two things are never
+copied or archived: a document its author deleted, and the specifications mirrored from
+git, which stay on the relay they were imported to.
 
 [snapshots]: https://openspecs.uid.ovh/spec/npub1kg4sdvz3l4fr99n2jdz2vdxe2mpacva87hkdetv76ywacsfq5leqquw5te/replaceable-event-snapshots
 
@@ -174,7 +169,7 @@ a version, since the document inside keeps its author's own signature.
 
 ```
 apps/web        React Router app, server rendered
-apps/crawler    Dart service copying documents to mirror relays
+apps/importer   publishes the specifications that live in git
 packages/       shared contracts and implementations (from lot 1 on)
 infra/          Docker Compose, reverse proxy
 ```

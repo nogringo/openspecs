@@ -91,7 +91,9 @@ every read relay and on the indexers, and a crawler walking the sitemap became t
 on relays this site does not run. A relay that throttles this server breaks the corpus
 walk too, and every page is drawn from it.
 
-- [ ] Full revision history, read from the kind 1349 snapshots the crawler
+- [x] Versions archived as kind 1349 snapshots and documents copied to mirrors by a
+      background job, which replaced the Dart crawler
+- [ ] Full revision history, read from the kind 1349 snapshots that job
       archives, so it is a projection of events rather than server only state
 - [ ] Meilisearch
 - [ ] Web Push, which reaches a reader whose tab is closed. The list itself is

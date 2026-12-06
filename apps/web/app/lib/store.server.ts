@@ -1,4 +1,4 @@
-import { DELETION_KIND, type NostrEvent, onRelayEvents } from "@openspecs/nostr";
+import { coordinateOf, DELETION_KIND, type NostrEvent, onRelayEvents } from "@openspecs/nostr";
 import {
   and,
   arrayOverlaps,
@@ -31,11 +31,6 @@ const addressOf = (event: NostrEvent): string | null => {
   if (isReplaceable(event.kind)) return "";
   if (!isAddressable(event.kind)) return null;
   return event.tags.find((tag) => tag[0] === "d")?.[1] ?? "";
-};
-
-const coordinateOf = (event: NostrEvent): string | null => {
-  const d = addressOf(event);
-  return d === null ? null : `${event.kind}:${event.pubkey}:${d}`;
 };
 
 /** NIP-01 only matches single-letter tags, and only on the first value of each. */

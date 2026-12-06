@@ -7,6 +7,9 @@ services:
       PORT: 3000
       OPENSPECS_PUBLIC_URL: ${OPENSPECS_PUBLIC_URL:-}
       DATABASE_URL: postgres://openspecs:${OPENSPECS_DB_PASSWORD:?set OPENSPECS_DB_PASSWORD in .env}@db:5432/openspecs
+      # Both empty by default, and then the app publishes nothing: see .env.example.
+      OPENSPECS_MIRRORS: ${OPENSPECS_MIRRORS:-}
+      OPENSPECS_ARCHIVIST_KEY: ${OPENSPECS_ARCHIVIST_KEY:-}
     # Bound to loopback by default: this service has no TLS and no auth, so it
     # expects something in front of it. Set OPENSPECS_BIND to 0.0.0.0:3000 to
     # publish it, or drop the binding entirely and attach your proxy's network.

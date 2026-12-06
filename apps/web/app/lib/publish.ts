@@ -80,8 +80,9 @@ export const transient = (result: RelayResult): boolean =>
     result.message.startsWith("rate-limited"));
 
 /**
- * Publishing is a write, and this project never writes from the server: the
- * event travels from the reader's browser straight to the relays.
+ * What a reader writes never goes through the server: the event travels from
+ * their browser straight to the relays. The server only sends copies of what is
+ * already signed, and the snapshots `archive.server.ts` signs.
  *
  * Results are handed over one by one, as each relay answers, rather than
  * collected at the end: relays answer in tens of milliseconds or in seconds, and

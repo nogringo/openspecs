@@ -23,8 +23,7 @@ import { inChunks, openWidening, type Subscription, without } from "./subscribe"
  * comments; the next two are the ones better-nips reads and writes that still
  * answer. Missing any of them means showing half a conversation and calling it
  * the discussion.
- * `relay.nmail.li` is this project's own, first in `DEFAULT_RELAYS` and the one
- * the crawler mirrors to.
+ * `relay.nmail.li` is this project's own, first in `DEFAULT_RELAYS`.
  *
  * This is where the other clients put a conversation. It is not the whole of
  * where one is: see `CONVERSATION_RELAYS` below.

@@ -11,8 +11,7 @@
 # Loopback by default, like the site: a relay reachable from outside is a relay
 # whose address you decided to publish.
 #
-# strfry, because the crawler mirrors over NIP-77 and this is the relay that
-# speaks it, in the image its own author builds.
+# strfry, in the image its own author builds.
 services:
   relay:
     image: ghcr.io/hoytech/strfry:latest

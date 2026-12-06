@@ -214,6 +214,7 @@ export {
   queryRelays,
   type RelayEventsListener,
   type RelayOptions,
+  readRelay,
   relayPool,
   relaySet,
   relayUrl,
@@ -241,11 +242,19 @@ export {
   fetchSpec,
   fetchSpecEvent,
   fetchSpecs,
+  IMPORT_KEYS,
   IMPORT_RELAYS,
   latestByCoordinate,
   READ_RELAYS,
   type SpecQuery,
 } from "./relay";
+export {
+  buildSnapshot,
+  coordinateOf,
+  parseSnapshot,
+  SNAPSHOT_KIND,
+  type Snapshot,
+} from "./snapshot";
 export {
   buildSpec,
   buildSpecDeletion,

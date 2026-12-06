@@ -390,7 +390,7 @@ export const subscribeNotices = (
 /**
  * The same, for the names I publish under. A different relay set, because this
  * is the one thing here nobody addresses to me: `READ_RELAYS` is where this site
- * and its crawler look for documents, so it is where a copy of one is.
+ * looks for documents, so it is where a copy of one is.
  */
 export const subscribeCopies = (
   identifiers: string[],
