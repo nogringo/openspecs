@@ -24,12 +24,15 @@ import { setNamesClient } from "./client-tag";
 import { clearOutbox, consentState, pendingParcels } from "./outbox";
 import {
   type AuthDraft,
+  NO_ANSWER,
   NOT_REACHED,
   publishAnonymously,
   publishAsReader,
   publishTo,
+  QUIET_AFTER_AUTH,
   signAndPublish,
   toResult,
+  transient,
 } from "./publish";
 import { SessionMismatch, SessionMissing } from "./signer";
 import { keySigner } from "./signer-key";
@@ -121,6 +124,51 @@ describe("toResult", () => {
       accepted: false,
       message: NOT_REACHED,
     });
+  });
+
+  /** Read from the library too, over a socket that opens and then does as it is told. */
+  it.each([
+    ["goes quiet", () => {}],
+    ["hangs up", (socket: { onclose?: (event: object) => void }) => socket.onclose?.({})],
+  ])("is worth another try when a relay takes the event and %s", async (_, onSend) => {
+    const { AbstractSimplePool } =
+      await vi.importActual<typeof import("nostr-tools/pool")>("nostr-tools/pool");
+    class Socket {
+      readyState = 1;
+      onopen?: () => void;
+      onclose?: (event: object) => void;
+      constructor() {
+        queueMicrotask(() => this.onopen?.());
+      }
+      send() {
+        onSend(this);
+      }
+      close() {}
+    }
+    const signed = await keySigner(secret).signEvent({ ...DRAFT, created_at: 1_700_000_000 });
+
+    vi.useFakeTimers();
+    try {
+      const real = new AbstractSimplePool({
+        verifyEvent: () => true,
+        websocketImplementation: Socket as unknown as typeof WebSocket,
+        maxWaitForConnection: 3000,
+      } as unknown as ConstructorParameters<typeof AbstractSimplePool>[0]);
+      const publishing = Promise.allSettled(real.publish([RELAY], signed));
+      await vi.advanceTimersByTimeAsync(5000);
+      const [answer] = await publishing;
+
+      const result = toResult(RELAY, answer as PromiseSettledResult<string>);
+      expect(result).toEqual({ relay: RELAY, accepted: false, message: NO_ANSWER });
+      expect(transient(result)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not quote the event back for a socket that was already closed", () => {
+    const reason = new Error(`Tried to send message '["EVENT",{}] on a closed connection to x.`);
+    expect(toResult(RELAY, { status: "rejected", reason }).message).toBe(NOT_REACHED);
   });
 
   it("gives words to a relay that refuses without saying why", () => {
@@ -322,6 +370,14 @@ describe("NIP-42", () => {
     expect(told[0]).toMatchObject({ kind: 22242, pubkey, tags: CHALLENGE.tags });
     expect(verifyEvent(told[0] as NostrEvent)).toBe(true);
     expect(connection.publish).toHaveBeenCalledWith(event);
+  });
+
+  it("does not ask for another signature when the relay goes quiet after one", async () => {
+    connection.publish.mockRejectedValue(new Error("publish timed out"));
+    const [result] = await publishTo({ id: "x" }, [RELAY], undefined, signWith(secret));
+
+    expect(result).toEqual({ relay: RELAY, accepted: false, message: QUIET_AFTER_AUTH });
+    expect(transient(result as NonNullable<typeof result>)).toBe(false);
   });
 
   it("gives the signer as long as its owner takes", async () => {

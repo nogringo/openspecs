@@ -33,6 +33,7 @@ const TIMEOUT_MS = 8000;
 
 export const NO_ANSWER = "no answer";
 export const NOT_REACHED = "not reached";
+export const QUIET_AFTER_AUTH = "no answer after signing in";
 
 export const AUTH_REQUIRED = "auth-required:";
 
@@ -59,6 +60,12 @@ const said = (value: unknown, fallback: string): string => {
  */
 const UNREACHABLE = "connection failure:";
 
+/** What nostr-tools says for a relay that took the event and went quiet, or hung up. */
+const UNANSWERED = /^(publish timed out$|relay connection )/;
+
+/** What it says for a socket already closed, with the whole event quoted after it. */
+const UNSENT = "Tried to send message";
+
 /**
  * A relay may refuse without saying why, and a blank line reads as a bug rather
  * than as a refusal, so every outcome gets words.
@@ -69,10 +76,14 @@ export const toResult = (relay: string, settled: PromiseSettledResult<string>): 
       ? said(settled.reason, "refused")
       : said(settled.value, "accepted");
   if (answer.startsWith(UNREACHABLE)) return { relay, accepted: false, message: NOT_REACHED };
+  if (settled.status === "rejected") {
+    if (answer.startsWith(UNSENT)) return { relay, accepted: false, message: NOT_REACHED };
+    if (UNANSWERED.test(answer)) return { relay, accepted: false, message: NO_ANSWER };
+  }
   return { relay, accepted: settled.status === "fulfilled", message: answer };
 };
 
-/** A no worth asking again: the relay was not there, or asked for a pause. */
+/** A no worth asking again: the relay was not there, did not answer, or asked for a pause. */
 export const transient = (result: RelayResult): boolean =>
   !result.accepted &&
   (result.message === NOT_REACHED ||
@@ -138,6 +149,15 @@ const settle = (relay: string, work: Promise<string>): Promise<RelayResult> =>
   );
 
 /**
+ * Not worth asking again, unlike the same silence without an AUTH: each try
+ * would put another signature in front of the reader.
+ */
+const afterAuth = (result: RelayResult): RelayResult =>
+  !result.accepted && (result.message === NO_ANSWER || result.message === NOT_REACHED)
+    ? { ...result, message: QUIET_AFTER_AUTH }
+    : result;
+
+/**
  * NIP-42: the challenge holds for the connection it came on, so the AUTH and
  * the second try reuse the socket that was refused. A signer that refuses
  * leaves nostr-tools' `auth` pending for good (it logs and never settles), hence
@@ -180,9 +200,9 @@ const withAuth = async (
       declining,
     ]);
     // biome-ignore lint/suspicious/noExplicitAny: as above, checked by the relay
-    return await settle(relay, connection.publish(event as any));
+    return afterAuth(await settle(relay, connection.publish(event as any)));
   } catch (reason) {
-    return declined ? refusal : toResult(relay, { status: "rejected", reason });
+    return declined ? refusal : afterAuth(toResult(relay, { status: "rejected", reason }));
   }
 };
 
