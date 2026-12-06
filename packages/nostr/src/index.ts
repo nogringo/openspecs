@@ -82,7 +82,13 @@ export {
   type PayEndpoint,
   payUrl,
 } from "./lnurl";
-export { deriveSummary, firstHeading, proseText, stripInlineMarkdown } from "./markdown";
+export {
+  deriveSummary,
+  firstHeading,
+  proseText,
+  stripInlineMarkdown,
+  withoutFencedCode,
+} from "./markdown";
 export {
   checkNip05,
   clearNip05Cache,

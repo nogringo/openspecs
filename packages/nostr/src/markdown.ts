@@ -1,6 +1,6 @@
 const FENCE = /^\s{0,3}(`{3,}|~{3,})/;
 
-const withoutFencedCode = (lines: string[]): string[] => {
+export const withoutFencedCode = (lines: string[]): string[] => {
   const kept: string[] = [];
   let fence: string | null = null;
   for (const line of lines) {

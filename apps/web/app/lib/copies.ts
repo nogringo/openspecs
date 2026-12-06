@@ -32,13 +32,23 @@ export type Copy = {
 };
 
 /**
+ * A copy publishes at this address, or it says in an `a` tag that it started
+ * here, or both. Relays index an `a` tag's value and not the marker after it, so
+ * this is where a fork is told apart from an `update`, an `extends`, or a page
+ * of a documentation space.
+ */
+export const isCopyOf = (spec: Spec, shown: { pubkey: string; identifier: string }): boolean =>
+  spec.identifier === shown.identifier
+    ? spec.pubkey !== shown.pubkey
+    : spec.forks.some((fork) => fork.type === "spec" && fork.coordinate === toCoordinate(shown));
+
+/**
  * Every other document that is a copy of this one, found two ways and listed
  * once.
  *
- * A copy publishes at this address, or it says in an `a` tag that it started
- * here, or both. Which of the two found it is bookkeeping: what a reader wants
- * is the copy, and how it reads against this one, which the standing on its row
- * answers by looking at the text rather than by believing a tag.
+ * Which of the two found it is bookkeeping: what a reader wants is the copy, and
+ * how it reads against this one, which the standing on its row answers by
+ * looking at the text rather than by believing a tag.
  *
  * The document itself is dropped because it is the page, and blank or
  * placeholder ones the way every listing drops them. Newest revision first, which is the order everything
@@ -48,18 +58,9 @@ export type Copy = {
 export const selectCopies = (
   specs: Spec[],
   shown: { pubkey: string; identifier: string },
-): Copy[] => {
-  const here = toCoordinate(shown);
-  return specs
-    .filter((spec) => {
-      if (spec.isStub) return false;
-      if (spec.pubkey === shown.pubkey && spec.identifier === shown.identifier) return false;
-      if (spec.identifier === shown.identifier) return true;
-      // Relays index an `a` tag's value and not the marker after it, so this is
-      // where a fork is told apart from an `update`, an `extends`, or a page of
-      // a documentation space.
-      return spec.forks.some((fork) => fork.type === "spec" && fork.coordinate === here);
-    })
+): Copy[] =>
+  specs
+    .filter((spec) => !spec.isStub && isCopyOf(spec, shown))
     .sort((a, b) => b.createdAt - a.createdAt)
     .map((spec) => ({
       pubkey: spec.pubkey,
@@ -71,7 +72,6 @@ export const selectCopies = (
       path: specPath(spec),
       sameName: spec.identifier === shown.identifier,
     }));
-};
 
 export type Copies = {
   copies: Copy[];

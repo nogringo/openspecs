@@ -14,6 +14,7 @@ import { data, isRouteErrorResponse, Link, redirect } from "react-router";
 import { AnnotatedDoc } from "~/components/annotated-doc";
 import { AuthorAvatar } from "~/components/author-avatar";
 import { CHROME } from "~/components/chrome";
+import { CITED_BY_ID, CitedBy } from "~/components/cited-by";
 import { COPIES_ID, Copies } from "~/components/copies";
 import { Discussion } from "~/components/discussion/discussion";
 import { LikeButton } from "~/components/discussion/like-button";
@@ -26,6 +27,7 @@ import { Shell } from "~/components/shell";
 import { SpecTags } from "~/components/spec-tags";
 import { useActiveSection } from "~/lib/active-section";
 import { hidesSpec, unblock, useBlocked } from "~/lib/blocked";
+import { type Citation, loadCitations } from "~/lib/citations.server";
 import { keyTextColor } from "~/lib/color";
 import { type KnownCopies, useCopies } from "~/lib/copies";
 import { loadCopies } from "~/lib/copies.server";
@@ -68,22 +70,31 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   // served under more than one origin, and only this one is canonical.
   const origin = publicOrigin(request);
   const spec = cached.page;
-  const [relays, discussion, conversation, previews, author, earlier, { copies, copyAuthors }] =
-    await Promise.all([
-      rebroadcastRelays(pubkey),
-      discussionRelays(pubkey),
-      loadDiscussion(spec),
-      loadLinkPreviews(spec.links),
-      loadAuthor(pubkey),
-      countEarlierVersions(cached.event),
-      loadCopies(cached).then(async (copies) => ({
-        copies,
-        copyAuthors:
-          copies === null || copies.copies.length === 0
-            ? {}
-            : await loadAuthors(copies.copies.map((copy) => copy.pubkey)),
-      })),
-    ]);
+  const [
+    relays,
+    discussion,
+    conversation,
+    previews,
+    author,
+    earlier,
+    citations,
+    { copies, copyAuthors },
+  ] = await Promise.all([
+    rebroadcastRelays(pubkey),
+    discussionRelays(pubkey),
+    loadDiscussion(spec),
+    loadLinkPreviews(spec.links),
+    loadAuthor(pubkey),
+    countEarlierVersions(cached.event),
+    loadCitations(spec),
+    loadCopies(cached).then(async (copies) => ({
+      copies,
+      copyAuthors:
+        copies === null || copies.copies.length === 0
+          ? {}
+          : await loadAuthors(copies.copies.map((copy) => copy.pubkey)),
+    })),
+  ]);
   return {
     spec,
     relays,
@@ -94,6 +105,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     previews,
     author,
     earlier,
+    citations,
     copies,
     copyAuthors,
     origin,
@@ -206,21 +218,29 @@ const shorten = (value: string, head: number, tail: number): string =>
 const listedHeadings = (headings: MarkdownHeading[]) =>
   headings.filter((heading) => heading.depth <= 3);
 
-/** What the contents lists, in page order: the headings, then the sections under the document. */
-const sectionsOf = (headings: MarkdownHeading[], copyCount: number) => [
-  ...listedHeadings(headings).map((heading) => ({ id: heading.id, text: heading.text })),
+type Section = { id: string; text: string };
+
+/** The sections under the document, in page order. */
+const sectionsBelow = (citationCount: number, copyCount: number): Section[] => [
+  ...(citationCount > 0 ? [{ id: CITED_BY_ID, text: "Cited by" }] : []),
   ...(copyCount > 0 ? [{ id: COPIES_ID, text: "Other copies" }] : []),
   { id: DISCUSSION_ID, text: "Discussion" },
 ];
 
+/** What the contents lists, in page order: the headings, then the sections under the document. */
+const sectionsOf = (headings: MarkdownHeading[], below: Section[]): Section[] => [
+  ...listedHeadings(headings).map((heading) => ({ id: heading.id, text: heading.text })),
+  ...below,
+];
+
 const ContentsList = ({
   headings,
-  copyCount,
+  below,
   active,
   onPick,
 }: {
   headings: MarkdownHeading[];
-  copyCount: number;
+  below: Section[];
   active: string | null;
   /** Set where the list is tapped rather than clicked: taller targets, and the width for whole headings. */
   onPick?: () => void;
@@ -248,21 +268,22 @@ const ContentsList = ({
       ))}
       {/* Part of the page rather than an appendix to it: what was said about a
           specification is one of the things a reader comes here to find. */}
-      <li className="mt-4 border-t border-rule pt-3">
-        {copyCount > 0 && linkTo(COPIES_ID, "Other copies", "mb-2 block")}
-        {linkTo(DISCUSSION_ID, "Discussion", "block")}
-      </li>
+      {below.map((section, index) => (
+        <li key={section.id} className={index === 0 ? "mt-4 border-t border-rule pt-3" : undefined}>
+          {linkTo(section.id, section.text, "block")}
+        </li>
+      ))}
     </ul>
   );
 };
 
 const Contents = ({
   headings,
-  copyCount,
+  below,
   active,
 }: {
   headings: MarkdownHeading[];
-  copyCount: number;
+  below: Section[];
   active: string | null;
 }) => {
   const rail = useRef<HTMLElement>(null);
@@ -289,7 +310,7 @@ const Contents = ({
     >
       <p className="font-mono text-[0.6875rem] uppercase tracking-[0.18em] text-muted">Contents</p>
       <div className="mt-3">
-        <ContentsList headings={headings} copyCount={copyCount} active={active} />
+        <ContentsList headings={headings} below={below} active={active} />
       </div>
     </nav>
   );
@@ -307,17 +328,17 @@ const shut = (details: HTMLDetailsElement | null) => {
  */
 const ContentsBar = ({
   headings,
-  copyCount,
+  below,
   active,
 }: {
   headings: MarkdownHeading[];
-  copyCount: number;
+  below: Section[];
   active: string | null;
 }) => {
   const bar = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
   const close = () => shut(bar.current);
-  const reading = sectionsOf(headings, copyCount).find((section) => section.id === active);
+  const reading = sectionsOf(headings, below).find((section) => section.id === active);
 
   useEffect(() => {
     if (!open) return;
@@ -345,7 +366,7 @@ const ContentsBar = ({
           </span>
         </summary>
         <div className="absolute inset-x-0 top-full max-h-[60dvh] overflow-y-auto border-b border-rule bg-paper px-6 pt-1 pb-5 shadow-sm">
-          <ContentsList headings={headings} copyCount={copyCount} active={active} onPick={close} />
+          <ContentsList headings={headings} below={below} active={active} onPick={close} />
         </div>
       </details>
     </nav>
@@ -358,6 +379,7 @@ const Masthead = ({
   canonical,
   relays,
   earlier,
+  citationCount,
   copyCount,
   spotCount,
 }: {
@@ -366,6 +388,7 @@ const Masthead = ({
   canonical: string;
   relays: string[];
   earlier: number;
+  citationCount: number;
   copyCount: number;
   spotCount: number;
 }) => (
@@ -387,6 +410,7 @@ const Masthead = ({
         spec={spec}
         author={author}
         earlier={earlier}
+        citationCount={citationCount}
         copyCount={copyCount}
         spotCount={spotCount}
       />
@@ -399,6 +423,7 @@ const Byline = ({
   spec,
   author,
   earlier,
+  citationCount,
   copyCount,
   spotCount,
 }: {
@@ -406,6 +431,7 @@ const Byline = ({
   author: Author | null;
   /** How many versions this one replaced, as far as this server has seen. */
   earlier: number;
+  citationCount: number;
   copyCount: number;
   spotCount: number;
 }) => (
@@ -448,6 +474,14 @@ const Byline = ({
           >
             {earlier} earlier {earlier === 1 ? "version" : "versions"}
           </Link>
+        )}
+        {citationCount > 0 && (
+          <a
+            href={`#${CITED_BY_ID}`}
+            className="ml-3 whitespace-nowrap underline decoration-rule underline-offset-2 hover:text-ink hover:decoration-current"
+          >
+            cited by {citationCount}
+          </a>
         )}
         {/* Growing sideways rather than down: when the server could not wait for
             it, this arrives after the page is on screen. */}
@@ -604,6 +638,7 @@ const Article = ({
   discussion,
   conversation,
   earlier,
+  citations,
   known,
   copyAuthors,
 }: {
@@ -615,6 +650,7 @@ const Article = ({
   discussion: string[];
   conversation: KnownDiscussion | null;
   earlier: number;
+  citations: Citation[];
   known: KnownCopies | null;
   copyAuthors: Authors;
 }) => {
@@ -625,9 +661,9 @@ const Article = ({
   const blocked = useBlocked();
   const [shownAnyway, setShownAnyway] = useState(false);
   const copies = every.filter((copy) => !hidesSpec(blocked, copy));
-  const active = useActiveSection(
-    sectionsOf(shown.headings, copies.length).map((section) => section.id),
-  );
+  const citing = citations.filter((citation) => !hidesSpec(blocked, citation));
+  const below = sectionsBelow(citing.length, copies.length);
+  const active = useActiveSection(sectionsOf(shown.headings, below).map((section) => section.id));
 
   // A preview was fetched for the links the served revision cited. One that no
   // longer appears in the document has no business under it.
@@ -667,15 +703,16 @@ const Article = ({
         canonical={canonical}
         relays={relays}
         earlier={earlier}
+        citationCount={citing.length}
         copyCount={copies.length}
         spotCount={spots.length}
       />
 
       <div className="mt-10 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-14">
-        <Contents headings={shown.headings} copyCount={copies.length} active={active} />
+        <Contents headings={shown.headings} below={below} active={active} />
         <div className="max-w-[40rem]">
           {listedHeadings(shown.headings).length >= 2 && (
-            <ContentsBar headings={shown.headings} copyCount={copies.length} active={active} />
+            <ContentsBar headings={shown.headings} below={below} active={active} />
           )}
           {shown.isEmpty ? (
             <p className="font-serif text-lg text-muted">
@@ -689,6 +726,7 @@ const Article = ({
             <AnnotatedDoc key={shown.eventId} html={shown.html} spots={spots} known={copyAuthors} />
           )}
           {cited.length > 0 && <CitedLinks previews={cited} />}
+          <CitedBy citations={citing} />
           <Copies
             copies={copies}
             known={copyAuthors}
@@ -720,6 +758,7 @@ export default function Spec({ loaderData }: Route.ComponentProps) {
     discussion,
     conversation,
     earlier,
+    citations,
     copies,
     copyAuthors,
   } = loaderData;
@@ -741,6 +780,7 @@ export default function Spec({ loaderData }: Route.ComponentProps) {
           discussion={discussion}
           conversation={conversation}
           earlier={earlier}
+          citations={citations}
           known={copies}
           copyAuthors={copyAuthors}
         />
@@ -813,6 +853,7 @@ const Unread = ({
           discussion={[]}
           conversation={null}
           earlier={0}
+          citations={[]}
           known={null}
           copyAuthors={{}}
         />
