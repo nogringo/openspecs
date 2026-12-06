@@ -170,6 +170,20 @@ describe("parseSpec", () => {
     }
   });
 
+  it("shows a written summary without its Markdown, and hands it back to the editor as published", () => {
+    const [event] = caseEvents("canonical");
+    if (!event) throw new Error("no canonical fixture");
+    const written = "Signs over a **private relay**,\nwith `created_at` and [NIP-46](https://a.b).";
+    const tags = [...event.tags.filter((tag) => tag[0] !== "summary"), ["summary", written]];
+    const edited = { ...event, tags };
+
+    expect(parseSpec(edited)?.summary).toBe(
+      "Signs over a private relay, with created_at and NIP-46.",
+    );
+    expect(parseSpec(edited)?.summaryIsDerived).toBe(false);
+    expect(specDraftOf(edited).summary).toBe(written);
+  });
+
   it("never leaks heading underlines into the summary", () => {
     for (const event of events) {
       const spec = parseSpec(event);

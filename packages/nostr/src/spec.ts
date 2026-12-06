@@ -7,7 +7,7 @@ import {
   SPEC_KIND,
   tagValue,
 } from "./event";
-import { deriveSummary, firstHeading } from "./markdown";
+import { deriveSummary, firstHeading, stripInlineMarkdown } from "./markdown";
 import { CLIENT_NAME } from "./nip22";
 import { DELETION_KIND } from "./nip25";
 
@@ -121,7 +121,7 @@ export const parseSpec = (input: unknown): Spec | null => {
   const body = content.trim();
   const titleTag = tagValue(event, "title");
   const derived = titleTag === "" ? (firstHeading(content) ?? humanize(identifier)) : "";
-  const summaryTag = tagValue(event, "summary");
+  const writtenSummary = stripInlineMarkdown(tagValue(event, "summary"));
   const publishedAt = Number(tagValue(event, "published_at"));
 
   return {
@@ -130,8 +130,8 @@ export const parseSpec = (input: unknown): Spec | null => {
     identifier,
     title: titleTag === "" ? derived : titleTag,
     titleIsDerived: titleTag === "",
-    summary: summaryTag || deriveSummary(content),
-    summaryIsDerived: summaryTag === "",
+    summary: writtenSummary || deriveSummary(content),
+    summaryIsDerived: writtenSummary === "",
     content,
     kinds: parseKinds(event),
     topics: allTags(event, "t")
