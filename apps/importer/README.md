@@ -68,7 +68,9 @@ Relays come from `--relay`, repeatable, or `OPENSPECS_IMPORT_RELAYS`. There is n
 and there will not be one. `infra/docker-compose.relay.yml` runs the relay this was
 written for. Other sites show the corpus once a relay they read is in the list:
 `wss://relay.ditto.pub` and `wss://relay.dreamith.to` are the ones NostrHub reads, and
-better-nips reads the first. Keep them there afterwards, or their copies go stale.
+better-nips reads the first. Keep them there afterwards, or their copies go stale. This
+site reads the relay in `IMPORT_RELAYS` whole every hour, so it can take that long to show
+a run.
 
 Both are read from `.env` beside this file, which is ignored, and anything already set in
 the shell wins over it:

@@ -1,4 +1,5 @@
 import {
+  IMPORT_RELAYS,
   type NostrEvent,
   parseSpec,
   READ_RELAYS,
@@ -10,7 +11,7 @@ import {
   type SyncResult,
 } from "@openspecs/nostr";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createCorpus, hasTag } from "./corpus.server";
+import { createCorpus, hasTag, IMPORT_READ_MS, WHOLE_READ_MS } from "./corpus.server";
 
 const ALICE = "1336a17e161d0e8af2b68ee95ad2a479fc38bef96a17d6127ea02a40d28dd97e";
 const BOB = "2446a17e161d0e8af2b68ee95ad2a479fc38bef96a17d6127ea02a40d28dd97e";
@@ -142,6 +143,37 @@ describe("createCorpus", () => {
     release();
     await vi.advanceTimersByTimeAsync(1000);
     expect(sync).toHaveBeenCalledTimes(3);
+  });
+
+  it("reads a relay whole again every day, and the importer's every hour", async () => {
+    vi.useFakeTimers();
+    const imports = relaySet(IMPORT_RELAYS)[0] ?? "";
+    const sync = vi.fn(async (_: SyncOptions) => ({
+      specs: [],
+      cursors: {
+        [READ]: { newestAt: 5, exhausted: true },
+        [imports]: { newestAt: 5, exhausted: true },
+      },
+    }));
+    const corpus = createCorpus({
+      ...offline,
+      sync,
+      warm: () => {},
+      refreshMs: IMPORT_READ_MS / 2,
+    });
+    const resumed = () => Object.keys(sync.mock.lastCall?.[0].cursors ?? {}).sort();
+
+    await corpus.start();
+    expect(resumed()).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(IMPORT_READ_MS / 2);
+    expect(resumed()).toEqual([READ, imports].sort());
+
+    await vi.advanceTimersByTimeAsync(IMPORT_READ_MS / 2);
+    expect(resumed()).toEqual([READ]);
+
+    await vi.advanceTimersByTimeAsync(WHOLE_READ_MS - IMPORT_READ_MS);
+    expect(resumed()).toEqual([]);
   });
 
   it("warms every document it holds after each walk", async () => {

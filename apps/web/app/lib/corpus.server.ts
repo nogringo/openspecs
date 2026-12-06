@@ -5,6 +5,7 @@ import {
   fetchProfiles,
   fetchRelayLists,
   fetchSpecDeletions,
+  IMPORT_RELAYS,
   latestByCoordinate,
   type NostrEvent,
   parseSpec,
@@ -27,6 +28,14 @@ export const REFRESH_MS = 60_000;
 
 /** Only the first walk after a restart with nothing kept is ever waited on, and never for long. */
 export const FIRST_WALK_MS = 5000;
+
+/**
+ * Asking only what came since never finds a document dated before what a relay
+ * already served, which is every one the importer dates by its commit. The relay
+ * they are imported to is this project's own, so it can be read whole more often.
+ */
+export const WHOLE_READ_MS = 24 * 60 * 60 * 1000;
+export const IMPORT_READ_MS = 60 * 60 * 1000;
 
 /** A request is dated by its author's clock, which may run behind this one. */
 const CLOCK_SLACK_S = 3600;
@@ -70,8 +79,8 @@ export const hasTag = (spec: Spec, name: string, value: string): boolean =>
 /**
  * Every document the read relays hold, and the write relays of the authors found
  * there, kept by this server so that a page is drawn from here and never from a
- * relay. Each relay is read whole once, then asked only what
- * changed, and a document that drops off a relay stays here, across restarts
+ * relay. Each relay is read whole now and then, and asked only what changed in
+ * between, and a document that drops off a relay stays here, across restarts
  * too once a database keeps it. Losing a document withdraws nothing: its author
  * does that with a blank revision, or with a deletion request, which is honoured.
  */
@@ -85,6 +94,9 @@ export const createCorpus = (options: CorpusOptions = {}) => {
   const requests = new Map<string, Deletion>();
   /** Per relay, where its next ask for deletion requests starts. */
   const deletionsSince = new Map<string, number>();
+  /** Per relay, when it was last read whole. */
+  const wholeAt = new Map<string, number>();
+  const imported = relaySet(IMPORT_RELAYS);
   let cursors: Cursors = {};
   let read = false;
   let first: Promise<void> | null = null;
@@ -134,6 +146,17 @@ export const createCorpus = (options: CorpusOptions = {}) => {
     cursors = { ...cursors, ...result.cursors };
   };
 
+  /** Where to resume each relay, less the ones due to be read whole again. */
+  const resume = (relays: string[]): Cursors => {
+    const now = Date.now();
+    const due = relays.filter((relay) => {
+      const every = imported.includes(relay) ? IMPORT_READ_MS : WHOLE_READ_MS;
+      return now - (wholeAt.get(relay) ?? Number.NEGATIVE_INFINITY) >= every;
+    });
+    for (const relay of due) wholeAt.set(relay, now);
+    return Object.fromEntries(Object.entries(cursors).filter(([relay]) => !due.includes(relay)));
+  };
+
   /** The write relays of the authors held, beyond the read relays already walked. */
   const outboxes = async (): Promise<string[]> => {
     const authors = [...new Set([...live.values()].map((spec) => spec.pubkey))];
@@ -145,9 +168,11 @@ export const createCorpus = (options: CorpusOptions = {}) => {
   };
 
   const walk = async (): Promise<void> => {
-    absorb(await sync({ cursors, onPage: keep }));
+    absorb(await sync({ cursors: resume(relaySet(READ_RELAYS)), onPage: keep }));
     const elsewhere = await outboxes();
-    if (elsewhere.length > 0) absorb(await sync({ relays: elsewhere, cursors, onPage: keep }));
+    if (elsewhere.length > 0) {
+      absorb(await sync({ relays: elsewhere, cursors: resume(elsewhere), onPage: keep }));
+    }
     await forgetDeleted(relaySet(READ_RELAYS, elsewhere));
     read = true;
     warm([...live.values()]);
