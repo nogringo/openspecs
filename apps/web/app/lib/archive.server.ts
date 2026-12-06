@@ -16,7 +16,7 @@ import {
 } from "@openspecs/nostr";
 import type { Filter } from "nostr-tools/filter";
 import { finalizeEvent, getPublicKey } from "nostr-tools/pure";
-import { publishTo, type RelayResult, transient } from "./publish";
+import { NO_ANSWER, publishTo, type RelayResult, transient } from "./publish";
 import { parseSecretKey } from "./signer-key";
 import { keepEvents, storedEvents } from "./store.server";
 
@@ -29,6 +29,12 @@ const WHOLE_READ_MS = 24 * 60 * 60 * 1000;
 const CLOCK_SLACK_S = 3600;
 
 const IDS_PER_FILTER = 100;
+
+/**
+ * How many events in a row may go unanswered before a run gives up. More than
+ * one, since a relay hangs up on an event too large for it and takes the next.
+ */
+const MAX_UNANSWERED = 3;
 
 const DOCUMENTS: Filter = { kinds: [SPEC_KIND] };
 const SNAPSHOTS: Filter = { kinds: [SNAPSHOT_KIND], "#k": [String(SPEC_KIND)] };
@@ -50,14 +56,8 @@ export type ArchiveOptions = {
 /** What a snapshot preserves. Its text stays in the database. */
 type Kept = { version: string; coordinate: string };
 
-/** The events a relay holds or refused, which are the ones not to send it. */
+/** The events a relay holds, refused or hung up on, which are the ones not to send it. */
 type Holding = { ids: Set<string>; readAt: number; wholeAt: number };
-
-/** nostr-tools words a relay that went quiet or hung up its own way. */
-const away = (result: RelayResult): boolean =>
-  transient(result) ||
-  (!result.accepted &&
-    /timed out|connection (closed|failed)|closed connection/.test(result.message));
 
 /**
  * Keeps documents alive beyond the relays they were published on: each version
@@ -151,6 +151,7 @@ export const createArchive = (options: ArchiveOptions = {}) => {
 
     const targets = relaySet(sources, mirrors, await outbox(getPublicKey(key)).catch(() => []));
     let archived = 0;
+    let unanswered = 0;
     for (const event of unarchived(candidates)) {
       const snapshot = finalizeEvent(
         { ...buildSnapshot(event), created_at: Math.floor(Date.now() / 1000) },
@@ -159,10 +160,15 @@ export const createArchive = (options: ArchiveOptions = {}) => {
       const results = await send(snapshot, targets);
       const accepted = results.filter((result) => result.accepted);
       if (accepted.length === 0) {
-        if (results.every(away)) break;
-        refused.add(event.id);
+        if (!results.every(transient)) {
+          refused.add(event.id);
+          continue;
+        }
+        unanswered += 1;
+        if (unanswered === MAX_UNANSWERED) break;
         continue;
       }
+      unanswered = 0;
       for (const { relay } of accepted) holdings.get(relay)?.ids.add(snapshot.id);
       await file([snapshot]);
       await save([snapshot]);
@@ -180,12 +186,17 @@ export const createArchive = (options: ArchiveOptions = {}) => {
     );
 
     let copied = 0;
+    let unanswered = 0;
     const deliver = async (events: NostrEvent[]): Promise<boolean> => {
       for (const event of events) {
         const [result] = await send(event, [relay]);
-        if (result === undefined || away(result)) return false;
+        if (result === undefined) return false;
+        const quiet = result.message === NO_ANSWER;
+        if (transient(result) && !quiet) return false;
         holding.ids.add(event.id);
         if (result.accepted) copied += 1;
+        unanswered = quiet ? unanswered + 1 : 0;
+        if (unanswered === MAX_UNANSWERED) return false;
       }
       return true;
     };

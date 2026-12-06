@@ -144,6 +144,17 @@ describe("archiving versions", () => {
     expect(snapshotsOn(TWO)).toHaveLength(1);
   });
 
+  it("goes on past a version no relay answered about", async () => {
+    const [large, small] = [specOf("large"), specOf("small")];
+    send.mockImplementationOnce(async (_, relays) =>
+      relays.map((relay) => ({ relay, accepted: false, message: "no answer" })),
+    );
+    await archiveWith({ secret: archivist }).keep([large, small]);
+    expect(snapshotsOn(ONE).map((event) => parseSnapshot(event)?.event.id)).toEqual([
+      small.event.id,
+    ]);
+  });
+
   it("does not sign again what every relay refused", async () => {
     refusals = new Map([ONE, TWO].map((relay) => [relay, "invalid: too large"]));
     const archive = archiveWith({ secret: archivist });
@@ -196,8 +207,8 @@ describe("copying to mirrors", () => {
     expect(on(MIRROR)).toHaveLength(1);
   });
 
-  it("takes no for an answer until the next whole read, but not a timeout", async () => {
-    refusals = new Map([[MIRROR, "publish timed out"]]);
+  it("takes no for an answer until the next whole read, but not a pause", async () => {
+    refusals = new Map([[MIRROR, "rate-limited: slow down"]]);
     const archive = archiveWith({ mirrors: [MIRROR] });
     const spec = specOf("a");
     await archive.keep([spec]);
@@ -211,6 +222,21 @@ describe("copying to mirrors", () => {
 
     vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1000);
     await archive.keep([spec]);
+    expect(send).toHaveBeenCalledTimes(3);
+  });
+
+  it("goes on past an event the mirror hangs up on", async () => {
+    const [large, small] = [specOf("large"), specOf("small")];
+    send.mockImplementationOnce(async (_, relays) =>
+      relays.map((relay) => ({ relay, accepted: false, message: "no answer" })),
+    );
+    await archiveWith({ mirrors: [MIRROR] }).keep([large, small]);
+    expect(on(MIRROR).map((event) => event.id)).toEqual([small.event.id]);
+  });
+
+  it("stops at the third event in a row a mirror leaves unanswered", async () => {
+    refusals = new Map([[MIRROR, "no answer"]]);
+    await archiveWith({ mirrors: [MIRROR] }).keep(["a", "b", "c", "d"].map((d) => specOf(d)));
     expect(send).toHaveBeenCalledTimes(3);
   });
 });
