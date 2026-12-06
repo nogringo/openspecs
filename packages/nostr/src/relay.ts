@@ -18,14 +18,10 @@ export const DEFAULT_RELAYS = [
 ];
 
 /**
- * Read alongside the ones above, and never written to. The specifications
- * mirrored from git live here, and this stays a list of its own because
- * `DEFAULT_RELAYS` is not only where this site reads: it is where a document
- * signed here is published, what a key made here declares as its own, and where
- * the rebroadcast button aims. A relay holding a copy of somebody else's
- * specifications has no business collecting any of that.
+ * The ones above that the importer sends to and this project runs, so the
+ * server can read them whole more often than somebody else's.
  */
-export const IMPORT_RELAYS = ["wss://relay.openspecs.uid.ovh"];
+export const IMPORT_RELAYS = ["wss://relay.nmail.li"];
 
 /**
  * The keys that sign the mirrored specifications, one per manifest of the
@@ -37,9 +33,6 @@ export const IMPORT_KEYS = [
   "1336a17e161d0e8af2b68ee95ad2a479fc38bef96a17d6127ea02a40d28dd97e",
   "d1678e7ef965374bbea308a1215609a78376dc158277a7d657680f9d5efd5c38",
 ];
-
-/** Everything a reader is shown comes from one of these. */
-export const READ_RELAYS = [...DEFAULT_RELAYS, ...IMPORT_RELAYS];
 
 /** Resolving relay lists for a whole listing would cost more than it can return. */
 const MAX_OUTBOX_AUTHORS = 20;
@@ -112,7 +105,7 @@ const querySpecs = async (
       : writeRelaysOf(authors, options).then((relays) => queryRelays(relays, filter, options));
 
   const [fromDefaults, fromOutbox] = await Promise.all([
-    queryRelays(relaySet(options.relays ?? READ_RELAYS, hints), filter, options),
+    queryRelays(relaySet(options.relays ?? DEFAULT_RELAYS, hints), filter, options),
     outbox,
   ]);
   return latestByCoordinate(parseAll([...fromDefaults, ...fromOutbox]));

@@ -2,7 +2,7 @@ import type { Filter } from "nostr-tools/filter";
 import { type NostrEvent, SPEC_KIND } from "./event";
 import { DELETION_KIND } from "./nip25";
 import { queryRelays, type RelayOptions, relaySet } from "./pool";
-import { latestByCoordinate, READ_RELAYS } from "./relay";
+import { DEFAULT_RELAYS, latestByCoordinate } from "./relay";
 import { parseSpec, type Spec } from "./spec";
 import { inChunks } from "./subscribe";
 
@@ -102,7 +102,7 @@ const syncRelay = async (relay: string, options: SyncOptions): Promise<RelaySync
  * written, and nothing is lost by trusting it once the relay answers again.
  */
 export const syncSpecs = async (options: SyncOptions = {}): Promise<SyncResult> => {
-  const relays = relaySet(options.relays ?? READ_RELAYS);
+  const relays = relaySet(options.relays ?? DEFAULT_RELAYS);
   const settled = await Promise.allSettled(relays.map((relay) => syncRelay(relay, options)));
 
   const events: NostrEvent[] = [];
@@ -129,7 +129,7 @@ export type DeletionQuery = RelayOptions & {
  * and, when given, by the coordinates themselves, for the ones that do not.
  */
 export const fetchSpecDeletions = async (options: DeletionQuery = {}): Promise<NostrEvent[]> => {
-  const relays = relaySet(options.relays ?? READ_RELAYS);
+  const relays = relaySet(options.relays ?? DEFAULT_RELAYS);
   const since = options.since === undefined ? {} : { since: options.since };
   const filters: Filter[] = [
     { kinds: [DELETION_KIND], "#k": [String(SPEC_KIND)], ...since },

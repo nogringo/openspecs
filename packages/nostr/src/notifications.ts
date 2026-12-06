@@ -14,7 +14,7 @@ import {
 } from "./nip25";
 import { parseZapReceipt, ZAP_RECEIPT_KIND, type ZapReceipt } from "./nip57";
 import { type RelayOptions, relaySet } from "./pool";
-import { DEFAULT_RELAYS, READ_RELAYS } from "./relay";
+import { DEFAULT_RELAYS } from "./relay";
 import type { Spec } from "./spec";
 import { inChunks, openWidening, type Subscription, without } from "./subscribe";
 
@@ -388,9 +388,9 @@ export const subscribeNotices = (
   );
 
 /**
- * The same, for the names I publish under. A different relay set, because this
- * is the one thing here nobody addresses to me: `READ_RELAYS` is where this site
- * looks for documents, so it is where a copy of one is.
+ * The same, for the names I publish under. This is the one thing here nobody
+ * addresses to me, so my inbox has no part in it: `DEFAULT_RELAYS` is where this
+ * site looks for documents, so it is where a copy of one is.
  */
 export const subscribeCopies = (
   identifiers: string[],
@@ -398,7 +398,7 @@ export const subscribeCopies = (
   options: NoticeOptions & { onEose?: () => void } = {},
 ): Subscription =>
   openNotices(
-    relaySet(options.relays ?? [...READ_RELAYS, ...DISCUSSION_RELAYS]),
+    relaySet(options.relays ?? [...DEFAULT_RELAYS, ...DISCUSSION_RELAYS]),
     copyFilters(identifiers),
     onEvent,
     options,

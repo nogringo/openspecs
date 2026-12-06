@@ -5,7 +5,6 @@ const nostr = vi.hoisted(() => ({
   writeRelaysOf: vi.fn(),
   authorRelays: vi.fn(),
   DEFAULT_RELAYS: ["wss://relay.nmail.li", "wss://shared.example"],
-  IMPORT_RELAYS: ["wss://relay.openspecs.example"],
   DISCUSSION_RELAYS: ["wss://relay.ditto.pub", "wss://shared.example"],
   INDEXER_RELAYS: ["wss://indexer.example", "wss://shared.example"],
   MAX_RELAYS_PER_AUTHOR: 4,
@@ -73,7 +72,6 @@ describe("reportRelays", () => {
     for (const relay of [
       ...nostr.DISCUSSION_RELAYS,
       ...nostr.DEFAULT_RELAYS,
-      ...nostr.IMPORT_RELAYS,
       ...nostr.INDEXER_RELAYS,
       ...PUBLIC_RELAYS,
     ]) {
@@ -88,7 +86,7 @@ describe("reportRelays", () => {
     expect(relays[0]).toBe("wss://theirs.example");
     expect(relays).not.toContain("wss://mine.example");
     expect(nostr.writeRelaysOf).not.toHaveBeenCalled();
-    expect(relays).toContain(nostr.IMPORT_RELAYS[0]);
+    expect(relays).toContain(nostr.DEFAULT_RELAYS[0]);
   });
 
   it("is the one write that is never cut short", async () => {

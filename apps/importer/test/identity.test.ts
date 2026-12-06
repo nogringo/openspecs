@@ -93,9 +93,9 @@ describe("profileOf", () => {
 
 describe("relayListOf", () => {
   it("names where the corpus is published, for reading and for writing", () => {
-    const list = parseRelayList(signed(relayListOf(["wss://relay.openspecs.uid.ovh"])));
-    expect(list?.write).toEqual(["wss://relay.openspecs.uid.ovh/"]);
-    expect(list?.read).toEqual(["wss://relay.openspecs.uid.ovh/"]);
+    const list = parseRelayList(signed(relayListOf(["wss://relay.nmail.li"])));
+    expect(list?.write).toEqual(["wss://relay.nmail.li/"]);
+    expect(list?.read).toEqual(["wss://relay.nmail.li/"]);
   });
 });
 
@@ -139,7 +139,7 @@ describe("publishIdentity", () => {
   const publish = (confirmed = true) =>
     publishIdentity({
       corpora: [mine],
-      relays: ["wss://relay.openspecs.uid.ovh"],
+      relays: ["wss://relay.nmail.li"],
       targets: [relay.url ?? ""],
       confirmed,
       env,
@@ -170,7 +170,7 @@ describe("publishIdentity", () => {
   it("publishes the server list too, once the corpus has a picture", async () => {
     await publishIdentity({
       corpora: [{ ...mine, blossom: withPicture.blossom }],
-      relays: ["wss://relay.openspecs.uid.ovh"],
+      relays: ["wss://relay.nmail.li"],
       targets: [relay.url ?? ""],
       confirmed: true,
       env,
@@ -193,7 +193,7 @@ describe("publishIdentity", () => {
   it("sends nothing without a key, and nothing until it is told to", async () => {
     await publishIdentity({
       corpora: [mine],
-      relays: ["wss://relay.openspecs.uid.ovh"],
+      relays: ["wss://relay.nmail.li"],
       targets: [relay.url ?? ""],
       confirmed: false,
       env: {},

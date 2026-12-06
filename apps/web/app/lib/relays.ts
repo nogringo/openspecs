@@ -3,7 +3,6 @@ import {
   DEFAULT_RELAYS,
   DISCUSSION_RELAYS,
   fetchRelayLists,
-  IMPORT_RELAYS,
   INDEXER_RELAYS,
   MAX_RELAYS_PER_AUTHOR,
   type NostrEvent,
@@ -219,8 +218,7 @@ export const commentRebroadcastRelays = async (comment: NostrEvent): Promise<str
  * 2. the reported key's own relays, read and write, since the operators who
  *    carry that key are the ones a report is for;
  * 3. the relays this kind of client reads, where the conversation is;
- * 4. the relays this site reads, and the one it runs, which is where a report
- *    nobody else weighs is still read;
+ * 4. the relays this site reads;
  * 5. the indexers, so a report about an account sits beside the account;
  * 6. the large operators.
  *
@@ -233,15 +231,7 @@ export const reportRelays = async (me: string | null, reported: string): Promise
     me === null ? [] : outboxRelays(me),
     authorRelays(reported).catch(() => []),
   ]);
-  return relaySet(
-    mine,
-    theirs,
-    DISCUSSION_RELAYS,
-    DEFAULT_RELAYS,
-    IMPORT_RELAYS,
-    INDEXER_RELAYS,
-    PUBLIC_RELAYS,
-  );
+  return relaySet(mine, theirs, DISCUSSION_RELAYS, DEFAULT_RELAYS, INDEXER_RELAYS, PUBLIC_RELAYS);
 };
 
 /**

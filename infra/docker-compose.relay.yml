@@ -1,10 +1,9 @@
-# The relay the imported corpus is published to.
+# A relay to try the importer on before it sends to the public ones.
 #
 #   docker compose -f docker-compose.relay.yml up -d
 #
 # A relay of its own, and a file of its own: it can be emptied and filled again
-# by one run of the importer. The importer may send the corpus to other relays
-# too, and those cannot be emptied.
+# by one run of the importer, which the public ones cannot.
 #
 # Loopback by default, like the site: a relay reachable from outside is a relay
 # whose address you decided to publish.

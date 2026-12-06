@@ -11,7 +11,6 @@ import {
   fetchSpecs,
   IMPORT_RELAYS,
   latestByCoordinate,
-  READ_RELAYS,
 } from "../src/relay";
 import { parseSpec, type Spec } from "../src/spec";
 import { caseEvents, events } from "./fixtures";
@@ -190,19 +189,9 @@ describe("fetchSpecs", () => {
   });
 });
 
-describe("READ_RELAYS", () => {
-  it("is the defaults and the relays the imported corpus lives on", () => {
-    expect(READ_RELAYS).toEqual([...DEFAULT_RELAYS, ...IMPORT_RELAYS]);
-  });
-
-  /**
-   * `DEFAULT_RELAYS` is where a document signed here is published, what a key
-   * made here declares as its own, and where the rebroadcast button aims. This
-   * is what keeps a relay holding a copy of somebody else's specifications from
-   * quietly becoming all of that.
-   */
-  it("never lets a corpus relay reach the list this project writes to", () => {
-    for (const relay of IMPORT_RELAYS) expect(DEFAULT_RELAYS).not.toContain(relay);
+describe("IMPORT_RELAYS", () => {
+  it("only names relays this site reads", () => {
+    for (const relay of IMPORT_RELAYS) expect(DEFAULT_RELAYS).toContain(relay);
   });
 });
 

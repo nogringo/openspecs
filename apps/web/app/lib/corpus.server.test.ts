@@ -1,8 +1,8 @@
 import {
+  DEFAULT_RELAYS,
   IMPORT_RELAYS,
   type NostrEvent,
   parseSpec,
-  READ_RELAYS,
   type RelayList,
   relaySet,
   SPEC_KIND,
@@ -16,7 +16,8 @@ import { createCorpus, hasTag, IMPORT_READ_MS, WHOLE_READ_MS } from "./corpus.se
 const ALICE = "1336a17e161d0e8af2b68ee95ad2a479fc38bef96a17d6127ea02a40d28dd97e";
 const BOB = "2446a17e161d0e8af2b68ee95ad2a479fc38bef96a17d6127ea02a40d28dd97e";
 const OUTBOX = relaySet(["wss://alice.example"])[0] ?? "";
-const READ = relaySet(READ_RELAYS)[0] ?? "";
+const IMPORTS = relaySet(IMPORT_RELAYS)[0] ?? "";
+const READ = relaySet(DEFAULT_RELAYS).find((relay) => relay !== IMPORTS) ?? "";
 
 let ids = 0;
 
@@ -147,12 +148,11 @@ describe("createCorpus", () => {
 
   it("reads a relay whole again every day, and the importer's every hour", async () => {
     vi.useFakeTimers();
-    const imports = relaySet(IMPORT_RELAYS)[0] ?? "";
     const sync = vi.fn(async (_: SyncOptions) => ({
       specs: [],
       cursors: {
         [READ]: { newestAt: 5, exhausted: true },
-        [imports]: { newestAt: 5, exhausted: true },
+        [IMPORTS]: { newestAt: 5, exhausted: true },
       },
     }));
     const corpus = createCorpus({
@@ -167,7 +167,7 @@ describe("createCorpus", () => {
     expect(resumed()).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(IMPORT_READ_MS / 2);
-    expect(resumed()).toEqual([READ, imports].sort());
+    expect(resumed()).toEqual([READ, IMPORTS].sort());
 
     await vi.advanceTimersByTimeAsync(IMPORT_READ_MS / 2);
     expect(resumed()).toEqual([READ]);
@@ -359,7 +359,7 @@ describe("createCorpus, with deletion requests", () => {
 
     await corpus.start();
     await vi.advanceTimersByTimeAsync(1000);
-    const relays = relaySet(READ_RELAYS);
+    const relays = relaySet(DEFAULT_RELAYS);
     expect(deletions).toHaveBeenNthCalledWith(1, {
       relays,
       since: undefined,
@@ -392,7 +392,7 @@ describe("createCorpus, with deletion requests", () => {
     await corpus.start();
     await vi.advanceTimersByTimeAsync(1000);
     expect(deletions).toHaveBeenCalledWith({
-      relays: relaySet(READ_RELAYS),
+      relays: relaySet(DEFAULT_RELAYS),
       since: 10_000 - 3600,
       coordinates: [],
     });

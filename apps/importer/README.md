@@ -65,15 +65,18 @@ that is not the one its manifest names is refused: a corpus published under the 
 cannot be taken back.
 
 Relays come from `--relay`, repeatable, or `OPENSPECS_IMPORT_RELAYS`. There is no default
-and there will not be one. `infra/docker-compose.relay.yml` runs the relay this was
-written for. Other sites show the corpus once a relay they read is in the list:
-`wss://relay.ditto.pub` and `wss://relay.dreamith.to` are the ones NostrHub reads, and
-better-nips reads the first. Keep them there afterwards, or their copies go stale. This
-site reads the relay in `IMPORT_RELAYS` whole every hour, so it can take that long to show
-a run.
+and there will not be one. `infra/docker-compose.relay.yml` runs one to try a run on.
+`wss://relay.nmail.li` is this project's own, the one in `IMPORT_RELAYS`: the site reads it
+whole every hour, so it can take that long to show a run. Other sites show the corpus once
+a relay they read is in the list: `wss://relay.ditto.pub` and `wss://relay.dreamith.to` are
+the ones NostrHub reads, and better-nips reads the first. Keep them all there afterwards,
+or their copies go stale.
 
-Both are read from `.env` beside this file, which is ignored, and anything already set in
-the shell wins over it:
+`publish:identity` names the same list as the corpus's own relays (NIP-65), so run it again
+when the list changes, and before a relay that left it is shut down.
+
+Keys and relays are read from `.env` beside this file, which is ignored, and anything
+already set in the shell wins over it:
 
 ```sh
 cp .env.example .env && chmod 600 .env

@@ -1,5 +1,6 @@
 import {
   type Cursors,
+  DEFAULT_RELAYS,
   DELETION_KIND,
   type DeletionQuery,
   fetchProfiles,
@@ -9,7 +10,6 @@ import {
   latestByCoordinate,
   type NostrEvent,
   parseSpec,
-  READ_RELAYS,
   type RelayList,
   relaySet,
   SPEC_KIND,
@@ -31,8 +31,8 @@ export const FIRST_WALK_MS = 5000;
 
 /**
  * Asking only what came since never finds a document dated before what a relay
- * already served, which is every one the importer dates by its commit. The relay
- * they are imported to is this project's own, so it can be read whole more often.
+ * already served, which is every one the importer dates by its commit. The relays
+ * in `IMPORT_RELAYS` are this project's own, so they can be read whole more often.
  */
 export const WHOLE_READ_MS = 24 * 60 * 60 * 1000;
 export const IMPORT_READ_MS = 60 * 60 * 1000;
@@ -161,19 +161,19 @@ export const createCorpus = (options: CorpusOptions = {}) => {
   const outboxes = async (): Promise<string[]> => {
     const authors = [...new Set([...live.values()].map((spec) => spec.pubkey))];
     const lists = await relayLists(authors).catch(() => new Map<string, RelayList>());
-    const walked = new Set(relaySet(READ_RELAYS));
+    const walked = new Set(relaySet(DEFAULT_RELAYS));
     return relaySet([...lists.values()].flatMap((list) => list.write)).filter(
       (relay) => !walked.has(relay),
     );
   };
 
   const walk = async (): Promise<void> => {
-    absorb(await sync({ cursors: resume(relaySet(READ_RELAYS)), onPage: keep }));
+    absorb(await sync({ cursors: resume(relaySet(DEFAULT_RELAYS)), onPage: keep }));
     const elsewhere = await outboxes();
     if (elsewhere.length > 0) {
       absorb(await sync({ relays: elsewhere, cursors: resume(elsewhere), onPage: keep }));
     }
-    await forgetDeleted(relaySet(READ_RELAYS, elsewhere));
+    await forgetDeleted(relaySet(DEFAULT_RELAYS, elsewhere));
     read = true;
     warm([...live.values()]);
   };

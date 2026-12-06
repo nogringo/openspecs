@@ -1,8 +1,8 @@
 import {
+  DEFAULT_RELAYS,
   DELETION_KIND,
   fetchSpec,
   queryRelays,
-  READ_RELAYS,
   relaySet,
   type Spec,
   toCoordinate,
@@ -19,7 +19,7 @@ export const lookForSpec = async (pubkey: string, identifier: string): Promise<S
   const [spec, requests] = await Promise.all([
     fetchSpec({ pubkey, identifier }),
     writeRelaysOf([pubkey]).then((own) =>
-      queryRelays(relaySet(READ_RELAYS, own), {
+      queryRelays(relaySet(DEFAULT_RELAYS, own), {
         kinds: [DELETION_KIND],
         authors: [pubkey],
         "#a": [coordinate],

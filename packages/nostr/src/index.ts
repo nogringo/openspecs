@@ -251,7 +251,6 @@ export {
   IMPORT_KEYS,
   IMPORT_RELAYS,
   latestByCoordinate,
-  READ_RELAYS,
   type SpecQuery,
 } from "./relay";
 export {
