@@ -29,8 +29,8 @@ export const IMPORT_RELAYS = ["wss://relay.openspecs.uid.ovh"];
 
 /**
  * The keys that sign the mirrored specifications, one per manifest of the
- * importer. Their documents are never copied off the relay above, nor archived:
- * they stay where this project can still take them back.
+ * importer. The server never copies their documents, nor archives them: which
+ * relays hold them is decided by whoever runs the importer.
  */
 export const IMPORT_KEYS = [
   "2b39b4ffe62933df970e19366c22c1e092f953f83fcfed754e0f04d5a3b459f9",

@@ -161,7 +161,7 @@ the document inside keeps its author's own signature.
 
 Both are empty by default, and then the app publishes nothing. Two things are never
 copied or archived: a document its author deleted, and the specifications mirrored from
-git, which stay on the relay they were imported to.
+git, which only the importer publishes.
 
 [snapshots]: https://openspecs.uid.ovh/spec/npub1kg4sdvz3l4fr99n2jdz2vdxe2mpacva87hkdetv76ywacsfq5leqquw5te/replaceable-event-snapshots
 

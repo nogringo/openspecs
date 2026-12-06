@@ -1,12 +1,9 @@
-import { type NostrEvent, queryRelays, relayPool, SPEC_KIND } from "@openspecs/nostr";
+import { type NostrEvent, queryRelays, readRelay, relayPool, SPEC_KIND } from "@openspecs/nostr";
 import type { SimplePool } from "nostr-tools/pool";
 
 export type RelayResult = { relay: string; accepted: boolean; message: string };
 
 const TIMEOUT_MS = 10_000;
-
-/** How many identifiers one filter carries: a relay that refuses a huge one would read as empty. */
-const PER_QUERY = 50;
 
 /**
  * `SimplePool.publish` resolves rather than rejects when it never reached the
@@ -49,46 +46,52 @@ export const publishEvent = async (
   return settled.map((result, index) => answered(relays[index] ?? "", result));
 };
 
+/** The revision a relay holds at each identifier. */
+export type Held = Map<string, NostrEvent>;
+
 /**
- * The revision each coordinate holds now, so a run can tell what it would
- * change from what it would repeat.
- *
- * Relays keep serving revisions they have already replaced, so the newest of
- * what comes back wins, and a tie goes to the lowest id as NIP-01 asks.
+ * Relays keep serving revisions they have already replaced, so the newest wins,
+ * and a tie goes to the lowest id as NIP-01 asks.
  */
-export const liveEvents = async (
+export const newestByIdentifier = (events: Iterable<NostrEvent>): Held => {
+  const newest: Held = new Map();
+  for (const event of events) {
+    const identifier = event.tags.find((tag) => tag[0] === "d")?.[1] ?? "";
+    const held = newest.get(identifier);
+    const newer =
+      held === undefined ||
+      event.created_at > held.created_at ||
+      (event.created_at === held.created_at && event.id < held.id);
+    if (newer) newest.set(identifier, event);
+  }
+  return newest;
+};
+
+/**
+ * What each relay holds of a corpus, one by one, so a run can tell a document
+ * no relay has from one that only some of them lack.
+ *
+ * A relay that does not answer stops the run: read as an empty one, it would
+ * have the whole corpus signed again.
+ */
+export const heldByRelay = async (
   pubkey: string,
-  identifiers: string[],
   relays: string[],
   pool?: SimplePool,
-): Promise<Map<string, NostrEvent>> => {
-  const live = new Map<string, NostrEvent>();
-  if (relays.length === 0) return live;
-
-  for (let at = 0; at < identifiers.length; at += PER_QUERY) {
-    const events = await queryRelays(
-      relays,
-      {
-        kinds: [SPEC_KIND],
-        authors: [pubkey],
-        "#d": identifiers.slice(at, at + PER_QUERY),
-      },
-      { pool, timeoutMs: TIMEOUT_MS },
-    );
-
-    for (const event of events) {
-      const identifier = event.tags.find((tag) => tag[0] === "d")?.[1] ?? "";
-      const held = live.get(identifier);
-      const newer =
-        held === undefined ||
-        event.created_at > held.created_at ||
-        (event.created_at === held.created_at && event.id < held.id);
-      if (newer) live.set(identifier, event);
-    }
-  }
-
-  return live;
-};
+): Promise<Map<string, Held>> =>
+  new Map(
+    await Promise.all(
+      relays.map(async (relay): Promise<[string, Held]> => {
+        const events = await readRelay(
+          relay,
+          { kinds: [SPEC_KIND], authors: [pubkey] },
+          { pool, timeoutMs: TIMEOUT_MS },
+        );
+        if (events === null) throw new Error(`${relay} did not answer, nothing more was sent`);
+        return [relay, newestByIdentifier(events)];
+      }),
+    ),
+  );
 
 /**
  * The replaceable events a set of keys hold now, keyed by `pubkey:kind`. Same

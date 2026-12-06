@@ -2,11 +2,9 @@
 #
 #   docker compose -f docker-compose.relay.yml up -d
 #
-# A relay of its own, and a file of its own. The documents mirrored from git are
-# signed by keys this project runs, so they are held where this project can take
-# them back: emptying a relay you operate is a command, while asking the network
-# to forget an event is a request most of it ignores. Until the corpus has been
-# read and is worth keeping, that difference is the whole plan.
+# A relay of its own, and a file of its own: it can be emptied and filled again
+# by one run of the importer. The importer may send the corpus to other relays
+# too, and those cannot be emptied.
 #
 # Loopback by default, like the site: a relay reachable from outside is a relay
 # whose address you decided to publish.

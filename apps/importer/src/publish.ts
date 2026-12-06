@@ -5,7 +5,13 @@ import { finalizeEvent } from "nostr-tools/pure";
 import type { ImportedEvent } from "./document.ts";
 import { secretFor } from "./keys.ts";
 import type { Corpus } from "./manifest.ts";
-import { liveEvents, publishEvent, type RelayResult } from "./relays.ts";
+import {
+  type Held,
+  heldByRelay,
+  newestByIdentifier,
+  publishEvent,
+  type RelayResult,
+} from "./relays.ts";
 
 export type Planned = {
   identifier: string;
@@ -14,9 +20,13 @@ export type Planned = {
   live: NostrEvent | null;
 };
 
+/** A document already signed, and the relays that lack it. */
+export type Copy = { identifier: string; event: NostrEvent; relays: string[] };
+
 export type Plan = {
   corpus: Corpus;
   send: Planned[];
+  copy: Copy[];
   unchanged: number;
 };
 
@@ -35,22 +45,28 @@ export const stampOf = (draft: ImportedEvent, live: NostrEvent | null): number =
 export const planCorpus = (
   corpus: Corpus,
   drafts: ImportedEvent[],
-  live: Map<string, NostrEvent>,
+  held: Map<string, Held>,
 ): Plan => {
+  const live = newestByIdentifier([...held.values()].flatMap((events) => [...events.values()]));
   const send: Planned[] = [];
+  const copy: Copy[] = [];
   let unchanged = 0;
 
   for (const event of drafts) {
     const identifier = event.tags.find((tag) => tag[0] === "d")?.[1] ?? "";
-    const held = live.get(identifier) ?? null;
-    if (held !== null && sameDocument(event, held)) {
-      unchanged++;
+    const current = live.get(identifier) ?? null;
+    if (current === null || !sameDocument(event, current)) {
+      send.push({ identifier, event, live: current });
       continue;
     }
-    send.push({ identifier, event, live: held });
+    const lacking = [...held].flatMap(([relay, events]) =>
+      events.get(identifier)?.id === current.id ? [] : [relay],
+    );
+    if (lacking.length === 0) unchanged++;
+    else copy.push({ identifier, event: current, relays: lacking });
   }
 
-  return { corpus, send, unchanged };
+  return { corpus, send, copy, unchanged };
 };
 
 export const readEvents = async (dir: string, corpus: Corpus): Promise<ImportedEvent[]> =>
@@ -88,6 +104,13 @@ export const sendPlan = async (
     onSent?.(planned.identifier, results);
   }
 
+  // Copied as it was signed, so every relay holds the same event.
+  for (const { identifier, event, relays: lacking } of plan.copy) {
+    const results = await publishEvent(event, lacking, pool);
+    sent.set(identifier, results);
+    onSent?.(identifier, results);
+  }
+
   return sent;
 };
 
@@ -101,9 +124,9 @@ export type PublishOptions = {
 };
 
 /**
- * Reads what `build` wrote, signs it, and sends what the relays do not already
- * hold. A run that changes nothing sends nothing, which is what makes running
- * it twice safe and what a second run is for.
+ * Reads what `build` wrote, signs what no relay holds, and copies what only some
+ * of them lack. A run that changes nothing sends nothing, which is what makes
+ * running it twice safe and what a second run is for.
  *
  * Every key is resolved before the first event is sent. A corpus whose key is
  * missing must not be discovered halfway through publishing another one.
@@ -126,21 +149,20 @@ export const publishEvents = async ({
 
   for (const corpus of corpora) {
     const drafts = await readEvents(events, corpus);
-    const live = await liveEvents(
-      corpus.pubkey,
-      drafts.map((event) => event.tags.find((tag) => tag[0] === "d")?.[1] ?? ""),
-      relays,
-      pool,
-    );
-    const plan = planCorpus(corpus, drafts, live);
+    const plan = planCorpus(corpus, drafts, await heldByRelay(corpus.pubkey, relays, pool));
     const fresh = plan.send.filter((planned) => planned.live === null).length;
 
     console.log(
       `${corpus.name}\t${plan.send.length} to send (${fresh} new, ${plan.send.length - fresh} revised), ` +
-        `${plan.unchanged} already published`,
+        `${plan.copy.length} to copy, ${plan.unchanged} already published`,
     );
+    for (const relay of relays) {
+      const lacking = plan.copy.filter((copy) => copy.relays.includes(relay)).length;
+      if (lacking > 0) console.log(`\t${lacking} to copy to ${relay}`);
+    }
 
-    if (!confirmed || plan.send.length === 0) continue;
+    const total = plan.send.length + plan.copy.length;
+    if (!confirmed || total === 0) continue;
 
     const secret = secrets.get(corpus.name);
     if (secret === undefined) throw new Error(`no key resolved for ${corpus.name}`);
@@ -159,7 +181,7 @@ export const publishEvents = async ({
         }
       },
     });
-    console.log(`\t${plan.send.length - refused} of ${plan.send.length} accepted everywhere`);
+    console.log(`\t${total - refused} of ${total} accepted everywhere`);
   }
 
   if (!confirmed) console.log("\nnothing was sent, pass --yes to publish this plan");

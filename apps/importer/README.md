@@ -53,6 +53,10 @@ it again safe and what running it again is for. A document that changed in its m
 rather than in git is stamped one second past the revision it replaces, since a relay
 keeps the older of two events sharing a timestamp.
 
+A document only some of the relays lack is copied to them as it was signed, so adding a
+relay to the list fills it without a new signature. A relay that does not answer stops the
+run, since read as an empty one it would have the whole corpus signed again.
+
 Keys come from the environment, one per corpus, `OPENSPECS_IMPORT_KEY_<CORPUS>`, an nsec
 or the same key in hex. Every key is resolved before the first event is sent, and a key
 that is not the one its manifest names is refused: a corpus published under the wrong key
@@ -60,7 +64,9 @@ cannot be taken back.
 
 Relays come from `--relay`, repeatable, or `OPENSPECS_IMPORT_RELAYS`. There is no default
 and there will not be one. `infra/docker-compose.relay.yml` runs the relay this was
-written for.
+written for. Other sites show the corpus once a relay they read is in the list:
+`wss://relay.ditto.pub` and `wss://relay.dreamith.to` are the ones NostrHub reads, and
+better-nips reads the first. Keep them there afterwards, or their copies go stale.
 
 Both are read from `.env` beside this file, which is ignored, and anything already set in
 the shell wins over it:

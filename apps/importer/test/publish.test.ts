@@ -139,6 +139,60 @@ describe("publishEvents", () => {
     expect(held?.content).toContain("Revised without a commit");
   });
 
+  describe("with a second relay", () => {
+    let second: MockRelay;
+    let address: string;
+
+    const publishToBoth = (confirmed = true) =>
+      publishEvents({
+        corpora: [corpus],
+        events,
+        relays: [relay.url ?? "", address],
+        confirmed,
+        env,
+        pool,
+      });
+
+    const ids = (from: MockRelay) =>
+      from
+        .getEvents()
+        .filter((event) => event.kind === 30817)
+        .map((event) => event.id)
+        .sort();
+
+    beforeEach(async () => {
+      second = createMockRelay();
+      await second.start();
+      address = second.url ?? "";
+    });
+
+    afterEach(async () => {
+      pool.close([address]);
+      await second.stop();
+    });
+
+    it("copies what it lacks as it was signed, rather than signing it again", async () => {
+      await publish();
+      const signed = ids(relay);
+
+      await publishToBoth(false);
+      expect(ids(second)).toEqual([]);
+
+      await publishToBoth();
+      expect(ids(second)).toEqual(signed);
+      expect(ids(relay)).toEqual(signed);
+    });
+
+    it("signs nothing again when a relay does not answer", async () => {
+      await publish();
+      const signed = ids(relay);
+      await second.stop();
+
+      await expect(publishToBoth()).rejects.toThrow(/did not answer/);
+      expect(ids(relay)).toEqual(signed);
+    });
+  });
+
   it("refuses the whole run when a key is missing, before it sends anything", async () => {
     await expect(
       publishEvents({
