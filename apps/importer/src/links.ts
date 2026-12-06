@@ -35,6 +35,14 @@ const trimRepo = (repo: string): string => repo.replace(/\.git$/, "").replace(/\
 export const sourceUrl = (repo: string, commit: string, path: string): string =>
   `${trimRepo(repo)}/blob/${commit}/${path}`;
 
+/** The same text whichever commit its links to the repository are pinned to. */
+export const withoutPins = (repo: string, text: string): string => {
+  const [before = "", ...rest] = text.split(`${trimRepo(repo)}/blob/`);
+  return [before, ...rest.map((part) => part.replace(/^[0-9a-f]{40}\//, ""))].join(
+    `${trimRepo(repo)}/blob/`,
+  );
+};
+
 export const specIndex = (corpora: Corpus[]): SpecIndex => {
   const byRepo = new Map<string, Map<string, Destination>>();
   for (const corpus of corpora) {

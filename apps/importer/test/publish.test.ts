@@ -10,6 +10,7 @@ import { generateSecretKey, getPublicKey } from "nostr-tools/pure";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildImport } from "../src/document.ts";
 import { keyVariable } from "../src/keys.ts";
+import { sourceUrl } from "../src/links.ts";
 import type { Corpus, SpecEntry } from "../src/manifest.ts";
 import { publishEvents } from "../src/publish.ts";
 
@@ -107,6 +108,34 @@ describe("publishEvents", () => {
     await publish();
     await publish();
     expect(documents()).toHaveLength(2);
+  });
+
+  it("sends nothing when the repository moved and the document did not", async () => {
+    const write = async (commit: string, sha256 = source.sha256) => {
+      const content = `# One\n\n[codes](${sourceUrl(corpus.repo, commit, "codes.md")})\n`;
+      const event = buildImport(corpus, entries[0] as SpecEntry, content, {
+        ...source,
+        commit,
+        sha256,
+      });
+      await writeFile(join(events, corpus.name, "bud-01.json"), JSON.stringify(event));
+    };
+    const ids = () =>
+      documents()
+        .map((event) => event.id)
+        .sort();
+
+    await write(source.commit);
+    await publish();
+    const before = ids();
+
+    await write("7".repeat(40));
+    await publish();
+    expect(ids()).toEqual(before);
+
+    await write("7".repeat(40), "0".repeat(64));
+    await publish();
+    expect(ids()).not.toEqual(before);
   });
 
   it("sends the one document that changed, and leaves the other where it was", async () => {

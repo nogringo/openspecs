@@ -4,6 +4,7 @@ import type { SimplePool } from "nostr-tools/pool";
 import { finalizeEvent } from "nostr-tools/pure";
 import type { ImportedEvent } from "./document.ts";
 import { secretFor } from "./keys.ts";
+import { withoutPins } from "./links.ts";
 import type { Corpus } from "./manifest.ts";
 import {
   type Held,
@@ -30,8 +31,15 @@ export type Plan = {
   unchanged: number;
 };
 
-const sameDocument = (draft: ImportedEvent, live: NostrEvent): boolean =>
-  draft.content === live.content && JSON.stringify(draft.tags) === JSON.stringify(live.tags);
+/**
+ * Every link is pinned to the head of the repository, which moves when any file
+ * does. A change to the document itself still shows, in the hash its `x` tag holds.
+ */
+const sameDocument = (corpus: Corpus, draft: ImportedEvent, live: NostrEvent): boolean => {
+  const said = ({ content, tags }: Pick<NostrEvent, "content" | "tags">) =>
+    withoutPins(corpus.repo, JSON.stringify([content, tags]));
+  return said(draft) === said(live);
+};
 
 /**
  * A revision has to outrank the one it replaces, and a relay keeps the older of
@@ -55,7 +63,7 @@ export const planCorpus = (
   for (const event of drafts) {
     const identifier = event.tags.find((tag) => tag[0] === "d")?.[1] ?? "";
     const current = live.get(identifier) ?? null;
-    if (current === null || !sameDocument(event, current)) {
+    if (current === null || !sameDocument(corpus, event, current)) {
       send.push({ identifier, event, live: current });
       continue;
     }

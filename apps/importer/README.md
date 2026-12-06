@@ -49,9 +49,11 @@ do not already hold. It prints its plan and stops; `--yes` is what sends.
 
 A run that changes nothing sends nothing. Every document is compared against the
 revision the relays serve, and only what differs is signed, which is what makes running
-it again safe and what running it again is for. A document that changed in its manifest
-rather than in git is stamped one second past the revision it replaces, since a relay
-keeps the older of two events sharing a timestamp.
+it again safe and what running it again is for. A new commit in the repository is not a
+change by itself: a document whose links would only be pinned to a newer one is left
+alone. A document that changed in its manifest rather than in git is stamped one second
+past the revision it replaces, since a relay keeps the older of two events sharing a
+timestamp.
 
 A document only some of the relays lack is copied to them as it was signed, so adding a
 relay to the list fills it without a new signature. A relay that does not answer stops the
