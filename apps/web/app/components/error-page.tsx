@@ -14,6 +14,10 @@ const MISSING = {
     title: "No document at this address",
     body: "This address leads to no published document. It may have never existed, or it may live on a relay this server does not read.",
   },
+  version: {
+    title: "No such version",
+    body: "This site has not seen this version of the document, or its author deleted it.",
+  },
   author: {
     title: "Nothing signed by this key",
     body: "This key has published no document and no profile that reached the relays this server reads. It may have published neither, or only elsewhere.",

@@ -1,7 +1,7 @@
 import { diffMarkdown, KINSHIP_FLOOR, type MarkdownDiff } from "@openspecs/markdown";
+import type { NostrEvent } from "@openspecs/nostr";
 import { createLoadCache } from "./cache.server";
 import { mentionResolver } from "./mention";
-import type { CachedSpec } from "./specs.server";
 
 export { KINSHIP_FLOOR };
 
@@ -11,7 +11,7 @@ export { KINSHIP_FLOOR };
  */
 const diffs = createLoadCache<MarkdownDiff>({ max: 100, ttlMs: 60 * 60 * 1000 });
 
-export const loadDiff = (base: CachedSpec, other: CachedSpec): Promise<MarkdownDiff> =>
-  diffs.get(`${base.page.eventId}:${other.page.eventId}`, async () =>
-    diffMarkdown(base.event.content, other.event.content, { mention: mentionResolver({}) }),
+export const loadDiff = (base: NostrEvent, other: NostrEvent): Promise<MarkdownDiff> =>
+  diffs.get(`${base.id}:${other.id}`, async () =>
+    diffMarkdown(base.content, other.content, { mention: mentionResolver({}) }),
   );

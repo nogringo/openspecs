@@ -43,7 +43,7 @@ export async function loader({ params }: Route.LoaderArgs) {
   }
 
   const [diff, baseAuthor, otherAuthor] = await Promise.all([
-    loadDiff(base, other),
+    loadDiff(base.event, other.event),
     loadAuthor(pubkey),
     loadAuthor(otherPubkey),
   ]);

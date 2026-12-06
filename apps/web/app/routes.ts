@@ -26,6 +26,9 @@ export default [
   route("spec/:author/:identifier/diff/:other/:otherIdentifier", "routes/spec-diff.tsx", {
     id: "spec-diff-renamed",
   }),
+  route("spec/:author/:identifier/history", "routes/spec-history.tsx"),
+  route("spec/:author/:identifier/history/:version", "routes/spec-version.tsx"),
+  route("spec/:author/:identifier/history/:version/changes/:to?", "routes/spec-changes.tsx"),
   route("spec/:author/:identifier/event.json", "routes/event.ts"),
   route("og/:author/:identifier", "routes/og.ts"),
   route("og/:author", "routes/og-author.ts"),

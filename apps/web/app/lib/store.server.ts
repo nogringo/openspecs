@@ -263,6 +263,18 @@ export const queryEvents = async (db: Db, filter: Filter): Promise<NostrEvent[]>
   return rows.map((row) => row.event);
 };
 
+/** Every revision kept at the address of this event, which a filter only answers the newest of. */
+export const queryRevisions = async (db: Db, event: NostrEvent): Promise<NostrEvent[]> => {
+  const d = addressOf(event);
+  if (d === null) return [];
+  const rows = await db
+    .select({ event: events.event })
+    .from(events)
+    .where(and(eq(events.pubkey, event.pubkey), eq(events.kind, event.kind), eq(events.d, d)))
+    .orderBy(desc(events.createdAt), asc(events.id));
+  return rows.map((row) => row.event);
+};
+
 let queue: Promise<void> = Promise.resolve();
 
 /**
@@ -284,11 +296,11 @@ export const keepEvents = (incoming: NostrEvent[]): Promise<void> => {
 };
 
 /** What this server kept, or nothing at all when it has no database to ask. */
-export const storedEvents = async (filter: Filter): Promise<NostrEvent[]> => {
+const asked = async (query: (db: Db) => Promise<NostrEvent[]>): Promise<NostrEvent[]> => {
   const db = await database();
   if (db === null) return [];
   try {
-    const found = await queryEvents(db, filter);
+    const found = await query(db);
     reportDatabase(null);
     return found;
   } catch (error) {
@@ -296,5 +308,11 @@ export const storedEvents = async (filter: Filter): Promise<NostrEvent[]> => {
     return [];
   }
 };
+
+export const storedEvents = (filter: Filter): Promise<NostrEvent[]> =>
+  asked((db) => queryEvents(db, filter));
+
+export const storedRevisions = (event: NostrEvent): Promise<NostrEvent[]> =>
+  asked((db) => queryRevisions(db, event));
 
 onRelayEvents((incoming) => void keepEvents(incoming));

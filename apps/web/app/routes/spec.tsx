@@ -31,11 +31,12 @@ import { type KnownCopies, useCopies } from "~/lib/copies";
 import { loadCopies } from "~/lib/copies.server";
 import type { KnownDiscussion } from "~/lib/discussion";
 import { loadDiscussion } from "~/lib/discussion.server";
+import { countEarlierVersions } from "~/lib/history.server";
 import { NOT_FOUND_HEADERS, PAGE_HEADERS } from "~/lib/http";
 import { useLiveRevision } from "~/lib/live-revision";
 import { lookForSpec } from "~/lib/look-for-spec";
 import { publicOrigin } from "~/lib/origin.server";
-import { DISCUSSION_ID, oembedPath, ogImagePath, specForkPath } from "~/lib/paths";
+import { DISCUSSION_ID, historyPath, oembedPath, ogImagePath, specForkPath } from "~/lib/paths";
 import type { LinkPreview } from "~/lib/preview";
 import { loadLinkPreviews } from "~/lib/preview.server";
 import { type Author, type Authors, authorName, shortNpub } from "~/lib/profile";
@@ -67,13 +68,14 @@ export async function loader({ params, request }: Route.LoaderArgs) {
   // served under more than one origin, and only this one is canonical.
   const origin = publicOrigin(request);
   const spec = cached.page;
-  const [relays, discussion, conversation, previews, author, { copies, copyAuthors }] =
+  const [relays, discussion, conversation, previews, author, earlier, { copies, copyAuthors }] =
     await Promise.all([
       rebroadcastRelays(pubkey),
       discussionRelays(pubkey),
       loadDiscussion(spec),
       loadLinkPreviews(spec.links),
       loadAuthor(pubkey),
+      countEarlierVersions(cached.event),
       loadCopies(cached).then(async (copies) => ({
         copies,
         copyAuthors:
@@ -91,6 +93,7 @@ export async function loader({ params, request }: Route.LoaderArgs) {
     conversation,
     previews,
     author,
+    earlier,
     copies,
     copyAuthors,
     origin,
@@ -354,6 +357,7 @@ const Masthead = ({
   author,
   canonical,
   relays,
+  earlier,
   copyCount,
   spotCount,
 }: {
@@ -361,6 +365,7 @@ const Masthead = ({
   author: Author | null;
   canonical: string;
   relays: string[];
+  earlier: number;
   copyCount: number;
   spotCount: number;
 }) => (
@@ -378,7 +383,13 @@ const Masthead = ({
     </div>
 
     <div className="mt-7 flex flex-wrap items-center gap-x-10 gap-y-4">
-      <Byline spec={spec} author={author} copyCount={copyCount} spotCount={spotCount} />
+      <Byline
+        spec={spec}
+        author={author}
+        earlier={earlier}
+        copyCount={copyCount}
+        spotCount={spotCount}
+      />
       <Actions spec={spec} canonical={canonical} relays={relays} />
     </div>
   </header>
@@ -387,11 +398,14 @@ const Masthead = ({
 const Byline = ({
   spec,
   author,
+  earlier,
   copyCount,
   spotCount,
 }: {
   spec: SpecPage;
   author: Author | null;
+  /** How many versions this one replaced, as far as this server has seen. */
+  earlier: number;
   copyCount: number;
   spotCount: number;
 }) => (
@@ -426,6 +440,14 @@ const Byline = ({
               revised <time dateTime={asIso(spec.revisedAt)}>{asDate(spec.revisedAt)}</time>
             </span>
           </>
+        )}
+        {earlier > 0 && (
+          <Link
+            to={historyPath(spec.npub, spec.identifier)}
+            className="ml-3 whitespace-nowrap underline decoration-rule underline-offset-2 hover:text-ink hover:decoration-current"
+          >
+            {earlier} earlier {earlier === 1 ? "version" : "versions"}
+          </Link>
         )}
         {/* Growing sideways rather than down: when the server could not wait for
             it, this arrives after the page is on screen. */}
@@ -581,6 +603,7 @@ const Article = ({
   relays,
   discussion,
   conversation,
+  earlier,
   known,
   copyAuthors,
 }: {
@@ -591,6 +614,7 @@ const Article = ({
   relays: string[];
   discussion: string[];
   conversation: KnownDiscussion | null;
+  earlier: number;
   known: KnownCopies | null;
   copyAuthors: Authors;
 }) => {
@@ -642,6 +666,7 @@ const Article = ({
         author={author}
         canonical={canonical}
         relays={relays}
+        earlier={earlier}
         copyCount={copies.length}
         spotCount={spots.length}
       />
@@ -694,6 +719,7 @@ export default function Spec({ loaderData }: Route.ComponentProps) {
     relays,
     discussion,
     conversation,
+    earlier,
     copies,
     copyAuthors,
   } = loaderData;
@@ -714,6 +740,7 @@ export default function Spec({ loaderData }: Route.ComponentProps) {
           relays={relays}
           discussion={discussion}
           conversation={conversation}
+          earlier={earlier}
           known={copies}
           copyAuthors={copyAuthors}
         />
@@ -785,6 +812,7 @@ const Unread = ({
           relays={relaySet(DEFAULT_RELAYS, PUBLIC_RELAYS)}
           discussion={[]}
           conversation={null}
+          earlier={0}
           known={null}
           copyAuthors={{}}
         />

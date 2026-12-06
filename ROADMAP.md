@@ -93,8 +93,9 @@ walk too, and every page is drawn from it.
 
 - [x] Versions archived as kind 1349 snapshots and documents copied to mirrors by a
       background job, which replaced the Dart crawler
-- [ ] Full revision history, read from the kind 1349 snapshots that job
-      archives, so it is a projection of events rather than server only state
+- [x] Full revision history, read from the kind 1349 snapshots that job archives and
+      the revisions relays served, so it is a projection of events rather than server
+      only state
 - [ ] Meilisearch
 - [ ] Web Push, which reaches a reader whose tab is closed. The list itself is
       already in Lot 4: what a server adds is the knock on the door, not the news.

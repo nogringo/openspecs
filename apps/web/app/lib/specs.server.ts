@@ -25,6 +25,14 @@ const render = (spec: Spec, held: Spec[]): CachedSpec => ({
 
 const corpusRead = (): Promise<void> => withDeadline(corpus.start(), undefined, FIRST_WALK_MS);
 
+/** Any revision, the live one or one it replaced. */
+export const renderSpec = async (spec: Spec): Promise<CachedSpec> => {
+  const held = corpus.specs();
+  // Not kept before the corpus is read whole: its links would miss what is not read yet.
+  if (held === undefined) return render(spec, []);
+  return rendered.get(spec.event.id, async () => render(spec, held));
+};
+
 /**
  * The revision the corpus holds, and nothing else: a document it does not hold
  * is a 404, and the reader's browser looks for it on the relays.
@@ -32,11 +40,7 @@ const corpusRead = (): Promise<void> => withDeadline(corpus.start(), undefined, 
 export const loadSpec = async (pubkey: string, identifier: string): Promise<CachedSpec | null> => {
   await corpusRead();
   const spec = corpus.spec(pubkey, identifier);
-  if (spec === undefined) return null;
-  const held = corpus.specs();
-  // Not kept before the corpus is read whole: its links would miss what is not read yet.
-  if (held === undefined) return render(spec, []);
-  return rendered.get(spec.event.id, async () => render(spec, held));
+  return spec === undefined ? null : renderSpec(spec);
 };
 
 export type SpecCard = {

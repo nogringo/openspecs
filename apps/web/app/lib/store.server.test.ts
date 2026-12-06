@@ -6,7 +6,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "./db.server";
 import { events } from "./schema.server";
-import { queryEvents, saveEvents } from "./store.server";
+import { queryEvents, queryRevisions, saveEvents } from "./store.server";
 
 const ALICE = "a".repeat(64);
 const BOB = "b".repeat(64);
@@ -128,6 +128,7 @@ describe("saveEvents", () => {
 
     expect(idsOf(await queryEvents(db, { kinds: [30817] }))).toEqual([second.id, sibling.id]);
     expect(idsOf(await queryEvents(db, { ids: [first.id] }))).toEqual([first.id]);
+    expect(idsOf(await queryRevisions(db, second))).toEqual([second.id, first.id]);
   });
 
   it("leaves out what Postgres would refuse, and what is never kept", async () => {

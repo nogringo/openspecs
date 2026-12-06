@@ -94,6 +94,25 @@ export const diffPath = (
     : `${base}/${encodeURIComponent(otherIdentifier)}`;
 };
 
+/** Every version of a document this site has seen. */
+export const historyPath = (npub: string, identifier: string): string =>
+  `/spec/${npub}/${encodeURIComponent(identifier)}/history`;
+
+/** One of them, by the id of the event it was signed as. */
+export const versionPath = (npub: string, identifier: string, version: string): string =>
+  `${historyPath(npub, identifier)}/${version}`;
+
+/** What changed from one version to a later one, the current one unless another is named. */
+export const changesPath = (
+  npub: string,
+  identifier: string,
+  from: string,
+  to?: string,
+): string => {
+  const base = `${versionPath(npub, identifier, from)}/changes`;
+  return to === undefined ? base : `${base}/${to}`;
+};
+
 /** What this site does with a document, for somebody who just met the word relay. */
 export const aboutPath = (): string => "/about";
 

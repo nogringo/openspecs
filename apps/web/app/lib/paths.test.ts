@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { connectPath, diffPath, returnTo, specForkPath } from "./paths";
+import { changesPath, connectPath, diffPath, returnTo, specForkPath } from "./paths";
 
 describe("diffPath", () => {
   it("says nothing about the other side's address where it is the same", () => {
@@ -12,6 +12,15 @@ describe("diffPath", () => {
   it("carries the address of a copy that renamed itself", () => {
     expect(diffPath("npub1abc", "nip-07", "npub1def", "nip-07 mine")).toBe(
       "/spec/npub1abc/nip-07/diff/npub1def/nip-07%20mine",
+    );
+  });
+});
+
+describe("changesPath", () => {
+  it("names the later version only where it is not the current one", () => {
+    expect(changesPath("npub1abc", "a b", "v1")).toBe("/spec/npub1abc/a%20b/history/v1/changes");
+    expect(changesPath("npub1abc", "a b", "v1", "v2")).toBe(
+      "/spec/npub1abc/a%20b/history/v1/changes/v2",
     );
   });
 });
