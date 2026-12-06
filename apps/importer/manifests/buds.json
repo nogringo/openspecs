@@ -55,8 +55,8 @@
       "file": "buds/04.md",
       "d": "bud-04",
       "title": "BUD-04: Mirroring blobs",
-      "status": "draft",
-      "summary": "Defines PUT /mirror, which asks a server to fetch a blob from a URL itself instead of having the client upload the same bytes twice."
+      "status": "unrecommended",
+      "summary": "Defines PUT /mirror, which asks a server to fetch a blob from a URL itself instead of having the client upload the same bytes twice. BUD-13 replaces it."
     },
     {
       "file": "buds/05.md",
@@ -119,6 +119,13 @@
       "title": "BUD-12: Blob management endpoints",
       "status": "draft",
       "summary": "Defines the management endpoints: listing what a pubkey uploaded, and deleting a blob by its hash."
+    },
+    {
+      "file": "buds/13.md",
+      "d": "bud-13",
+      "title": "BUD-13: Path-based blob upload",
+      "status": "draft",
+      "summary": "Defines PUT /sha256, which uploads a blob to the path of its own hash, and POST /sha256, which has the server fetch it from a list of sources."
     }
   ]
 }

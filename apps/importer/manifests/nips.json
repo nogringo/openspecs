@@ -430,7 +430,7 @@
     {
       "file": "37.md",
       "d": "nip-37",
-      "title": "NIP-37: Draft Events",
+      "title": "NIP-37: Draft Wraps",
       "status": "draft",
       "summary": "Kind 31234, an encrypted draft of an unsigned event of any kind, stored on relays for its author alone.",
       "kinds": [
@@ -664,6 +664,10 @@
           "name": "Favorite follow sets"
         },
         {
+          "kind": 10026,
+          "name": "Subscribed mute sets"
+        },
+        {
           "kind": 10030,
           "name": "User emoji list"
         },
@@ -718,6 +722,10 @@
         {
           "kind": 30015,
           "name": "Interest sets"
+        },
+        {
+          "kind": 30029,
+          "name": "Mute sets"
         },
         {
           "kind": 30030,
@@ -1008,7 +1016,7 @@
     {
       "file": "66.md",
       "d": "nip-66",
-      "title": "NIP-66: Relay Discovery and Liveness Monitoring",
+      "title": "NIP-66: Relay Liveness Monitoring",
       "status": "draft",
       "summary": "Kind 30166, relay discovery events published by monitors, describing what a relay claims to be and whether it answers.",
       "kinds": [

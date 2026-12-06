@@ -26,14 +26,10 @@ third party can rebuild the corpus and compare it byte for byte.
 for "Basic protocol flow description". `NIP-01: Basic protocol flow description`.
 
 **Status uses each corpus's own vocabulary**, read from the badge line under the heading:
-`draft`, `final`, `unrecommended` for NIPs, `draft` for BUDs, `mandatory` or `optional`
-for NUTs. A document with no badge gets null rather than a guess. The NIPs marked
+`draft`, `final`, `unrecommended` for NIPs, `draft` or `unrecommended` for BUDs,
+`mandatory` or `optional` for NUTs. A document with no badge gets null rather than a guess. The NIPs marked
 `unrecommended` are those struck through in the repository's own index, which is where
 that judgement is made and the only place it is written down.
-
-The site colours `draft`, `final` and the closed states, but not `unrecommended`. Adding
-it to `STATUS_TONE` in `spec-tags.tsx` is a one line change, and until then those
-documents render neutral.
 
 **Kinds come from the tables the repositories maintain**, the event kinds table in the
 NIPs index and the one in the Blossom readme. Only kinds a document actually defines are
@@ -51,6 +47,10 @@ the repository has 100 files: `12.md`, `16.md`, `20.md` and `33.md` were folded 
 NIP-01 and dropped from the index, so they are gone from here too. Files that are not
 specifications, `error_codes.md` and `suppl/` in the NUTs repository among them, are
 absent for the same reason.
+
+`nuts.json` takes NUT-11, NUT-12 and NUT-14 from `legacy/`, where they moved when v3
+keysets arrived, since no current document bears their number. The other files there are
+older versions of documents already listed, so they are left out.
 
 A new specification appears when a line is added. Removing one withdraws the document,
 by publishing an empty revision over it. Neither happens on its own, which is the point:
