@@ -6,6 +6,7 @@ services:
       NODE_ENV: production
       PORT: 3000
       OPENSPECS_PUBLIC_URL: ${OPENSPECS_PUBLIC_URL:-}
+      OPENSPECS_RELAY_PUBKEY: ${OPENSPECS_RELAY_PUBKEY:-}
       DATABASE_URL: postgres://openspecs:${OPENSPECS_DB_PASSWORD:?set OPENSPECS_DB_PASSWORD in .env}@db:5432/openspecs
       # Both empty by default, and then the app publishes nothing: see .env.example.
       OPENSPECS_MIRRORS: ${OPENSPECS_MIRRORS:-}

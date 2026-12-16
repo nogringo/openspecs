@@ -6,11 +6,18 @@ import { queryRelays, type RelayOptions, relaySet } from "./pool";
 import { parseSpec, type Spec } from "./spec";
 
 /**
+ * This site itself, which answers as a relay at its own address: what it holds
+ * goes out from there, and what reaches it is on the pages at once.
+ */
+export const SITE_RELAY = "wss://openspecs.uid.ovh";
+
+/**
  * Where a document is looked for when its author has published no relay list.
- * The project's own relay comes first: the indexer will read straight from it,
- * so it is the one expected to hold the most specifications.
+ * This site comes first, then the relay the importer sends the specifications
+ * mirrored from git to.
  */
 export const DEFAULT_RELAYS = [
+  SITE_RELAY,
   "wss://relay.nmail.li",
   "wss://relay.ditto.pub",
   "wss://relay.dreamith.to",

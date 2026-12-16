@@ -6,11 +6,31 @@ import type { NostrEvent } from "./event";
 export const DEFAULT_TIMEOUT_MS = 4000;
 
 let shared: SimplePool | null = null;
+let avoided = new Set<string>();
+
+const isAvoided = (url: string): boolean => {
+  try {
+    return avoided.has(normalizeURL(url));
+  } catch {
+    return false;
+  }
+};
 
 /** One pool for the whole process: the server keeps its relay connections warm between requests. */
 export const relayPool = (): SimplePool => {
-  shared ??= new SimplePool();
+  if (shared === null) {
+    shared = new SimplePool();
+    shared.allowConnectingToRelay = (url) => !isAvoided(url);
+  }
   return shared;
+};
+
+/**
+ * Relays this process never dials. A server that answers as one of them already
+ * holds what it would read there, and would only be talking to itself.
+ */
+export const avoidRelays = (urls: string[]): void => {
+  avoided = new Set(relaySet(urls));
 };
 
 export const closeRelayPool = (): void => {
@@ -86,6 +106,7 @@ const askRelay = async (
   filter: Filter,
   options: RelayOptions,
 ): Promise<NostrEvent[] | null> => {
+  if (isAvoided(relay)) return null;
   const timeoutMs = options.timeoutMs ?? READ_TIMEOUT_MS;
   const connection = await (options.pool ?? relayPool())
     .ensureRelay(relay, { connectionTimeout: timeoutMs })

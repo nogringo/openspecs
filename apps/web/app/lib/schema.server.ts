@@ -1,5 +1,14 @@
 import type { NostrEvent } from "@openspecs/nostr";
-import { bigint, index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
 
 /**
  * Every event this server has read off a relay, kept as the relay served it so
@@ -19,6 +28,8 @@ export const events = pgTable(
     tags: text("tags").array().notNull(),
     event: jsonb("event").$type<NostrEvent>().notNull(),
     receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Sent to this server's own relay before any read brought it: what its cleanup may remove. */
+    writtenHere: boolean("written_here").notNull().default(false),
   },
   (table) => [
     index("events_kind_created_at").on(table.kind, table.createdAt),

@@ -165,6 +165,20 @@ git, which only the importer publishes.
 
 [snapshots]: https://openspecs.uid.ovh/spec/npub1kg4sdvz3l4fr99n2jdz2vdxe2mpacva87hkdetv76ywacsfq5leqquw5te/replaceable-event-snapshots
 
+## The relay
+
+The app is also a Nostr relay, at its own address over a websocket, served from the same
+database as the pages. Anyone can read everything it holds. It takes specifications, and
+what refers to one it holds: comments, reactions, zap receipts, reports, snapshots and
+deletion requests. Profiles, relay lists, mute lists and media server lists are taken
+from any key, and removed after a week if the key wrote nothing else. What it takes is
+on the pages at once, with no relay to wait for.
+
+Its limits are in its NIP-11 document, which `OPENSPECS_RELAY_PUBKEY` adds a contact
+key to. Behind a proxy, it counts connections and rates by the last address in
+`X-Forwarded-For`, which it believes only from a proxy on the same machine or private
+network.
+
 ## Layout
 
 ```

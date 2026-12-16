@@ -412,3 +412,45 @@ describe("hasTag", () => {
     expect(hasTag(spec, "d", "nip-01")).toBe(true);
   });
 });
+
+describe("take", () => {
+  it("holds a document the database just kept, before any walk", () => {
+    const corpus = createCorpus({ ...offline, sync: async () => resultOf([]), warm: () => {} });
+    const spec = specOf(ALICE, "nip-01", 1);
+
+    corpus.take([spec.event]);
+
+    expect(corpus.spec(ALICE, "nip-01")?.event.id).toBe(spec.event.id);
+  });
+
+  it("keeps the newest revision whichever arrives first", () => {
+    const corpus = createCorpus({ ...offline, sync: async () => resultOf([]), warm: () => {} });
+    const newer = specOf(ALICE, "nip-01", 2);
+
+    corpus.take([newer.event]);
+    corpus.take([specOf(ALICE, "nip-01", 1).event]);
+
+    expect(corpus.spec(ALICE, "nip-01")?.event.id).toBe(newer.event.id);
+  });
+
+  it("lets a deletion request take a document, and keeps it out afterwards", () => {
+    const corpus = createCorpus({ ...offline, sync: async () => resultOf([]), warm: () => {} });
+    const spec = specOf(ALICE, "nip-01", 1);
+
+    corpus.take([spec.event]);
+    corpus.take([deletionOf(ALICE, "nip-01", 5)]);
+    corpus.take([spec.event]);
+
+    expect(corpus.spec(ALICE, "nip-01")).toBeUndefined();
+  });
+
+  it("leaves alone what is not a document, and a request from another key", () => {
+    const corpus = createCorpus({ ...offline, sync: async () => resultOf([]), warm: () => {} });
+    const spec = specOf(ALICE, "nip-01", 1);
+
+    corpus.take([spec.event, { ...spec.event, id: "9".repeat(64), kind: 1 }]);
+    corpus.take([{ ...deletionOf(ALICE, "nip-01", 5), pubkey: BOB }]);
+
+    expect(corpus.spec(ALICE, "nip-01")?.event.id).toBe(spec.event.id);
+  });
+});

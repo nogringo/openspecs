@@ -1,0 +1,1 @@
+ALTER TABLE "events" ADD COLUMN "written_here" boolean DEFAULT false NOT NULL;

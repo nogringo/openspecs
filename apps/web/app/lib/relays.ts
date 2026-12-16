@@ -7,6 +7,7 @@ import {
   MAX_RELAYS_PER_AUTHOR,
   type NostrEvent,
   relaySet,
+  SITE_RELAY,
   writeRelaysOf,
 } from "@openspecs/nostr";
 
@@ -93,9 +94,14 @@ export const announceRelays = (): string[] => relaySet(INDEXER_RELAYS, DEFAULT_R
  * What a key made here names as its own. Four, because that is where readers
  * stop: NIP-65 asks for two to four of each, this project's own parser keeps the
  * first four, and a fifth would be a relay this key names and nobody reads.
+ *
+ * This site is not among them: it keeps only what concerns specifications, and
+ * the key's other clients would send it everything else.
  */
 export const newKeyRelays = (): string[] =>
-  relaySet(DEFAULT_RELAYS).slice(0, MAX_RELAYS_PER_AUTHOR);
+  relaySet(DEFAULT_RELAYS)
+    .filter((relay) => !relaySet([SITE_RELAY]).includes(relay))
+    .slice(0, MAX_RELAYS_PER_AUTHOR);
 
 /**
  * Where a key's own profile and relay list are read from and written back to.

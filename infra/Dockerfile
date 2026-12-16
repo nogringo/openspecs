@@ -21,4 +21,4 @@ COPY --from=build --chown=node:node /prod/web ./
 COPY --from=build --chown=node:node /repo/apps/web/build ./build
 USER node
 EXPOSE 3000
-CMD ["node", "node_modules/@react-router/serve/bin.cjs", "./build/server/index.js"]
+CMD ["node", "server.js"]

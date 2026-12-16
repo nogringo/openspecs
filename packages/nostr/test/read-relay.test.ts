@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:net";
 import { createMockRelay, type MockRelay } from "nostr-mock-relay";
 import { finalizeEvent, generateSecretKey } from "nostr-tools/pure";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { closeRelayPool, readRelay } from "../src/pool";
+import { avoidRelays, closeRelayPool, queryRelays, readRelay } from "../src/pool";
 
 const key = generateSecretKey();
 const notes = Array.from({ length: 12 }, (_, index) =>
@@ -46,5 +46,17 @@ describe("readRelay", () => {
     expect(
       await readRelay(`ws://127.0.0.1:${port}`, { kinds: [1] }, { timeoutMs: 200 }),
     ).toBeNull();
+  });
+});
+
+describe("avoidRelays", () => {
+  afterAll(() => avoidRelays([]));
+
+  it("never dials a relay this process answers as", async () => {
+    avoidRelays([full.url ?? ""]);
+
+    expect(await readRelay(full.url ?? "", { kinds: [1] })).toBeNull();
+    expect(await queryRelays([full.url ?? ""], { kinds: [1] }, { timeoutMs: 500 })).toEqual([]);
+    expect(await readRelay(empty.url ?? "", { kinds: [1] })).toEqual([]);
   });
 });

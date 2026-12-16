@@ -215,6 +215,7 @@ export {
   unnamedTargets,
 } from "./notifications";
 export {
+  avoidRelays,
   closeRelayPool,
   onRelayEvents,
   queryRelays,
@@ -251,6 +252,7 @@ export {
   IMPORT_KEYS,
   IMPORT_RELAYS,
   latestByCoordinate,
+  SITE_RELAY,
   type SpecQuery,
 } from "./relay";
 export {

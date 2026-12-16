@@ -6,7 +6,15 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "./db.server";
 import { events } from "./schema.server";
-import { queryEvents, queryRevisions, saveEvents } from "./store.server";
+import {
+  forgetStrangers,
+  holdsAny,
+  holdsAnyBy,
+  isDeleted,
+  queryEvents,
+  queryRevisions,
+  saveEvents,
+} from "./store.server";
 
 const ALICE = "a".repeat(64);
 const BOB = "b".repeat(64);
@@ -198,5 +206,114 @@ describe("deletion requests", () => {
     await saveEvents(db, [eventOf({ kind: 5, created_at: 201, tags: [["e", first.id]] })]);
 
     expect(await queryEvents(db, { kinds: [5] })).toHaveLength(2);
+  });
+});
+
+describe("what a save reports", () => {
+  it("names the events it added, and none it already held", async () => {
+    const first = eventOf({ kind: 1 });
+    expect(idsOf(await saveEvents(db, [first]))).toEqual([first.id]);
+
+    const second = eventOf({ kind: 1 });
+    expect(idsOf(await saveEvents(db, [first, second]))).toEqual([second.id]);
+  });
+
+  it("leaves out a revision older than the one held, kept for the history or not", async () => {
+    await saveEvents(db, [eventOf({ kind: 30817, created_at: 2, tags: [["d", "doc"]] })]);
+    const older = eventOf({ kind: 30817, created_at: 1, tags: [["d", "doc"]] });
+    expect(await saveEvents(db, [older])).toEqual([]);
+    expect(idsOf(await queryEvents(db, { ids: [older.id] }))).toEqual([older.id]);
+
+    await saveEvents(db, [eventOf({ kind: 0, created_at: 2 })]);
+    expect(await saveEvents(db, [eventOf({ kind: 0, created_at: 1 })])).toEqual([]);
+  });
+
+  it("leaves out what a deletion request in the same batch takes, and names the request", async () => {
+    const note = eventOf({ kind: 1 });
+    const deletion = eventOf({ kind: 5, created_at: 200, tags: [["e", note.id]] });
+
+    expect(idsOf(await saveEvents(db, [note, deletion]))).toEqual([deletion.id]);
+  });
+});
+
+describe("holdsAny", () => {
+  it("finds an event by its id, and an address by any revision kept there", async () => {
+    const note = eventOf({ kind: 1 });
+    const first = eventOf({ kind: 30817, created_at: 1, tags: [["d", "a:b"]] });
+    await saveEvents(db, [note, first]);
+    await saveEvents(db, [eventOf({ kind: 30817, created_at: 2, tags: [["d", "a:b"]] })]);
+
+    expect(await holdsAny(db, [note.id], [])).toBe(true);
+    expect(await holdsAny(db, [], [`30817:${ALICE}:a:b`])).toBe(true);
+    expect(await holdsAny(db, ["c".repeat(64)], [`30817:${BOB}:a:b`])).toBe(false);
+  });
+
+  it("reads an address that does not parse as naming nothing", async () => {
+    await saveEvents(db, [eventOf({ kind: 30817, tags: [["d", ""]] })]);
+
+    expect(await holdsAny(db, [], ["30817", `nope:${ALICE}:`, `9999999:${ALICE}:`])).toBe(false);
+  });
+});
+
+describe("holdsAnyBy", () => {
+  it("finds a key by anything it signed", async () => {
+    await saveEvents(db, [eventOf({ kind: 0 })]);
+
+    expect(await holdsAnyBy(db, [ALICE])).toBe(true);
+    expect(await holdsAnyBy(db, [BOB])).toBe(false);
+    expect(await holdsAnyBy(db, [])).toBe(false);
+  });
+});
+
+describe("isDeleted", () => {
+  it("sees a request held for the event, by id or by address", async () => {
+    const note = eventOf({ kind: 1 });
+    const doc = eventOf({ kind: 30817, created_at: 5, tags: [["d", "doc"]] });
+    await saveEvents(db, [
+      eventOf({ kind: 5, created_at: 10, tags: [["e", note.id]] }),
+      eventOf({ kind: 5, created_at: 10, tags: [["a", `30817:${ALICE}:doc`]] }),
+    ]);
+
+    expect(await isDeleted(db, note)).toBe(true);
+    expect(await isDeleted(db, doc)).toBe(true);
+    expect(await isDeleted(db, { ...doc, id: "d".repeat(64), created_at: 11 })).toBe(false);
+    // NIP-09 only reaches the signer's own events, whatever the id says.
+    expect(await isDeleted(db, { ...note, pubkey: BOB })).toBe(false);
+  });
+});
+
+describe("forgetStrangers", () => {
+  const IDENTITY = [0, 10002, 10000, 10063];
+  const LATER = new Date(Date.now() + 60_000);
+
+  it("removes who somebody is, sent here by a key that wrote nothing else", async () => {
+    await saveEvents(db, [eventOf({ kind: 0 }), eventOf({ kind: 10002 })], { writtenHere: true });
+
+    expect(await forgetStrangers(db, IDENTITY, LATER)).toBe(2);
+    expect(await queryEvents(db, {})).toEqual([]);
+  });
+
+  it("keeps it for a key that wrote anything else, wherever that came from", async () => {
+    await saveEvents(db, [eventOf({ kind: 0 })], { writtenHere: true });
+    await saveEvents(db, [eventOf({ kind: 7, tags: [["e", "c".repeat(64)]] })]);
+
+    expect(await forgetStrangers(db, IDENTITY, LATER)).toBe(0);
+  });
+
+  it("keeps what a read brought, and what came too recently", async () => {
+    await saveEvents(db, [eventOf({ kind: 0 })]);
+    await saveEvents(db, [eventOf({ kind: 0, pubkey: BOB })], { writtenHere: true });
+
+    expect(await forgetStrangers(db, IDENTITY, new Date(Date.now() - 60_000))).toBe(0);
+    expect(await forgetStrangers(db, IDENTITY, LATER)).toBe(1);
+    expect((await queryEvents(db, {})).map((event) => event.pubkey)).toEqual([ALICE]);
+  });
+
+  it("does not mark as written here an event a read had already brought", async () => {
+    const profile = eventOf({ kind: 0 });
+    await saveEvents(db, [profile]);
+    await saveEvents(db, [profile], { writtenHere: true });
+
+    expect(await forgetStrangers(db, IDENTITY, LATER)).toBe(0);
   });
 });

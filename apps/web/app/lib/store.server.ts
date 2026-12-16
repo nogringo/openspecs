@@ -13,6 +13,7 @@ import {
   lte,
   ne,
   notExists,
+  notInArray,
   or,
   type SQL,
   sql,
@@ -46,7 +47,7 @@ const tagKeys = (event: NostrEvent): string[] => [
  * Postgres refuses a NUL anywhere in text or JSON, and a single refused row
  * fails the batch it came in with, so such an event is left to the relays.
  */
-const storable = (event: NostrEvent): boolean =>
+export const storable = (event: NostrEvent): boolean =>
   Number.isInteger(event.kind) &&
   event.kind >= 0 &&
   event.kind <= 65535 &&
@@ -55,7 +56,7 @@ const storable = (event: NostrEvent): boolean =>
   event.created_at >= 0 &&
   !JSON.stringify(event).includes("\\u0000");
 
-const rowOf = (event: NostrEvent) => ({
+const rowOf = (event: NostrEvent, writtenHere: boolean) => ({
   id: event.id,
   pubkey: event.pubkey,
   kind: event.kind,
@@ -71,6 +72,7 @@ const rowOf = (event: NostrEvent) => ({
     content: event.content,
     sig: event.sig,
   },
+  writtenHere,
 });
 
 export type Deletion = {
@@ -162,35 +164,97 @@ const keepNewest = async (db: Db, saved: NostrEvent[]): Promise<void> => {
 
 const CHUNK = 500;
 
+/** The deletion requests held or arriving that name any of these events, by id or by address. */
+const deletionsNaming = async (db: Db, batch: NostrEvent[]): Promise<Deletion[]> => {
+  const named = batch.flatMap((event) => {
+    const coordinate = coordinateOf(event);
+    return coordinate === null ? [`e:${event.id}`] : [`e:${event.id}`, `a:${coordinate}`];
+  });
+  const held = await db
+    .select({ event: events.event })
+    .from(events)
+    .where(and(eq(events.kind, DELETION_KIND), arrayOverlaps(events.tags, named)));
+  const arriving = batch.filter((event) => event.kind === DELETION_KIND).map(deletionOf);
+  return [...held.map((row) => deletionOf(row.event)), ...arriving];
+};
+
+/** Whether a deletion request kept here already reaches this event. */
+export const isDeleted = async (db: Db, event: NostrEvent): Promise<boolean> =>
+  (await deletionsNaming(db, [event])).some((deletion) => covers(deletion, event));
+
+/** No newer revision at the same address, which a regular event never has. */
+const newestAtItsAddress = (db: Db): SQL | undefined => {
+  const newer = alias(events, "newer");
+  return or(
+    isNull(events.d),
+    notExists(
+      db
+        .select({ id: newer.id })
+        .from(newer)
+        .where(
+          and(
+            eq(newer.pubkey, events.pubkey),
+            eq(newer.kind, events.kind),
+            eq(newer.d, events.d),
+            or(
+              gt(newer.createdAt, events.createdAt),
+              and(eq(newer.createdAt, events.createdAt), lt(newer.id, events.id)),
+            ),
+          ),
+        ),
+    ),
+  );
+};
+
 /**
  * Whatever a stored deletion request already covers is not kept, and a request
  * that arrives takes what it covers with it, as NIP-09 asks a relay to.
+ *
+ * Returns what this save added and still holds as the newest at its address:
+ * what a relay hands its subscribers. An older revision that arrives late is
+ * kept for the history all the same, but nobody is told about it.
  */
-export const saveEvents = async (db: Db, incoming: NostrEvent[]): Promise<void> => {
-  const batch = [...new Map(incoming.filter(storable).map((event) => [event.id, event])).values()];
-  if (batch.length === 0) return;
+export type SaveOptions = {
+  /** Sent to this server's own relay, rather than read off another one. */
+  writtenHere?: boolean;
+};
 
-  await db.transaction(async (tx) => {
-    const named = batch.flatMap((event) => {
-      const coordinate = coordinateOf(event);
-      return coordinate === null ? [`e:${event.id}`] : [`e:${event.id}`, `a:${coordinate}`];
-    });
-    const held = await tx
-      .select({ event: events.event })
-      .from(events)
-      .where(and(eq(events.kind, DELETION_KIND), arrayOverlaps(events.tags, named)));
+export const saveEvents = async (
+  db: Db,
+  incoming: NostrEvent[],
+  options: SaveOptions = {},
+): Promise<NostrEvent[]> => {
+  const batch = [...new Map(incoming.filter(storable).map((event) => [event.id, event])).values()];
+  if (batch.length === 0) return [];
+
+  return db.transaction(async (tx) => {
     const arriving = batch.filter((event) => event.kind === DELETION_KIND).map(deletionOf);
-    const deletions = [...held.map((row) => deletionOf(row.event)), ...arriving];
+    const deletions = await deletionsNaming(tx, batch);
     const kept = batch.filter((event) => !deletions.some((deletion) => covers(deletion, event)));
 
+    const inserted: string[] = [];
     for (let at = 0; at < kept.length; at += CHUNK) {
-      await tx
+      const rows = await tx
         .insert(events)
-        .values(kept.slice(at, at + CHUNK).map(rowOf))
-        .onConflictDoNothing();
+        .values(
+          kept.slice(at, at + CHUNK).map((event) => rowOf(event, options.writtenHere ?? false)),
+        )
+        .onConflictDoNothing()
+        .returning({ id: events.id });
+      inserted.push(...rows.map((row) => row.id));
     }
     for (const deletion of arriving) await forget(tx, deletion);
     await keepNewest(tx, kept);
+
+    const fresh: NostrEvent[] = [];
+    for (let at = 0; at < inserted.length; at += CHUNK) {
+      const rows = await tx
+        .select({ event: events.event })
+        .from(events)
+        .where(and(inArray(events.id, inserted.slice(at, at + CHUNK)), newestAtItsAddress(tx)));
+      fresh.push(...rows.map((row) => row.event));
+    }
+    return fresh;
   });
 };
 
@@ -228,30 +292,7 @@ export const queryEvents = async (db: Db, filter: Filter): Promise<NostrEvent[]>
   }
   if (filter.since !== undefined) where.push(gte(events.createdAt, filter.since));
   if (filter.until !== undefined) where.push(lte(events.createdAt, filter.until));
-  if (filter.ids === undefined) {
-    const newer = alias(events, "newer");
-    where.push(
-      or(
-        isNull(events.d),
-        notExists(
-          db
-            .select({ id: newer.id })
-            .from(newer)
-            .where(
-              and(
-                eq(newer.pubkey, events.pubkey),
-                eq(newer.kind, events.kind),
-                eq(newer.d, events.d),
-                or(
-                  gt(newer.createdAt, events.createdAt),
-                  and(eq(newer.createdAt, events.createdAt), lt(newer.id, events.id)),
-                ),
-              ),
-            ),
-        ),
-      ),
-    );
-  }
+  if (filter.ids === undefined) where.push(newestAtItsAddress(db));
 
   const query = db
     .select({ event: events.event })
@@ -275,24 +316,118 @@ export const queryRevisions = async (db: Db, event: NostrEvent): Promise<NostrEv
   return rows.map((row) => row.event);
 };
 
-let queue: Promise<void> = Promise.resolve();
+/**
+ * Whether any of these ids, or any revision at any of these addresses, is held.
+ * An address that does not parse names nothing.
+ */
+export const holdsAny = async (db: Db, ids: string[], coordinates: string[]): Promise<boolean> => {
+  const named: (SQL | undefined)[] = [];
+  if (ids.length > 0) named.push(inArray(events.id, ids));
+  for (const coordinate of coordinates) {
+    const [kind, pubkey, ...rest] = coordinate.split(":");
+    if (!/^\d{1,5}$/.test(kind ?? "") || pubkey === undefined || rest.length === 0) continue;
+    named.push(
+      and(eq(events.kind, Number(kind)), eq(events.pubkey, pubkey), eq(events.d, rest.join(":"))),
+    );
+  }
+  if (named.length === 0) return false;
+  const found = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(or(...named))
+    .limit(1);
+  return found.length > 0;
+};
+
+/** Whether anything signed by one of these keys is held. */
+export const holdsAnyBy = async (db: Db, pubkeys: string[]): Promise<boolean> => {
+  if (pubkeys.length === 0) return false;
+  const found = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(inArray(events.pubkey, pubkeys))
+    .limit(1);
+  return found.length > 0;
+};
+
+/**
+ * Removes the events of these kinds that were sent to this server's own relay
+ * before `before`, from keys that have nothing else here. What a read brought
+ * stays, whoever signed it. Returns how many went.
+ */
+export const forgetStrangers = async (db: Db, kinds: number[], before: Date): Promise<number> => {
+  const other = alias(events, "other");
+  const gone = await db
+    .delete(events)
+    .where(
+      and(
+        eq(events.writtenHere, true),
+        inArray(events.kind, kinds),
+        lt(events.receivedAt, before),
+        notExists(
+          db
+            .select({ id: other.id })
+            .from(other)
+            .where(and(eq(other.pubkey, events.pubkey), notInArray(other.kind, kinds))),
+        ),
+      ),
+    )
+    .returning({ id: events.id });
+  return gone.length;
+};
+
+type KeptListener = (fresh: NostrEvent[]) => void;
+
+const listeners = new Set<KeptListener>();
+
+/** Told of every event a save adds as the newest at its address, whoever brought it. */
+export const onKept = (listener: KeptListener): (() => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+const tell = (fresh: NostrEvent[]): void => {
+  if (fresh.length === 0) return;
+  for (const listener of listeners) {
+    try {
+      listener(fresh);
+    } catch (error) {
+      console.error("A listener failed on kept events:", error);
+    }
+  }
+};
+
+let queue: Promise<unknown> = Promise.resolve();
 
 /**
  * One batch at a time, in the order the relays answered: two saves racing over
  * the same profile could each keep the revision the other was about to prune.
+ *
+ * What the save added, or null when there was no database to keep it in. The
+ * listeners hear of it before the caller does, so whoever is told an event was
+ * kept can count on the corpus holding it already.
  */
-export const keepEvents = (incoming: NostrEvent[]): Promise<void> => {
-  queue = queue.then(async () => {
+export const keepEvents = (
+  incoming: NostrEvent[],
+  options: SaveOptions = {},
+): Promise<NostrEvent[] | null> => {
+  const saved = queue.then(async () => {
     const db = await database();
-    if (db === null) return;
+    if (db === null) return null;
     try {
-      await saveEvents(db, incoming);
+      const fresh = await saveEvents(db, incoming, options);
       reportDatabase(null);
+      return fresh;
     } catch (error) {
       reportDatabase(error);
+      return null;
     }
   });
-  return queue;
+  queue = saved;
+  return saved.then((fresh) => {
+    if (fresh !== null) tell(fresh);
+    return fresh;
+  });
 };
 
 /** What this server kept, or nothing at all when it has no database to ask. */

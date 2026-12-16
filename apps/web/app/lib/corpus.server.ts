@@ -21,7 +21,7 @@ import {
 } from "@openspecs/nostr";
 import { archive } from "./archive.server";
 import { conversations } from "./conversations.server";
-import { covers, type Deletion, deletionOf, storedEvents } from "./store.server";
+import { covers, type Deletion, deletionOf, onKept, storedEvents } from "./store.server";
 
 /** How far behind the relays a page can be, since pages are drawn from here alone. */
 export const REFRESH_MS = 60_000;
@@ -225,7 +225,30 @@ export const createCorpus = (options: CorpusOptions = {}) => {
      * would pass for a short one.
      */
     specs: (): Spec[] | undefined => (read ? [...live.values()] : undefined),
+    /**
+     * What the database just kept, whoever brought it, so a document sent to this
+     * server's own relay is on its page at once rather than after the next walk.
+     */
+    take: (events: NostrEvent[]): void => {
+      for (const event of events) {
+        if (event.kind !== DELETION_KIND) continue;
+        const request = deletionOf(event);
+        const aimsAtSpecs =
+          [...request.coordinates].some((coordinate) => coordinate.startsWith(`${SPEC_KIND}:`)) ||
+          [...live.values()].some((spec) => covers(request, spec.event));
+        if (aimsAtSpecs) requests.set(event.id, request);
+      }
+      for (const [key, spec] of live) if (deleted(spec)) live.delete(key);
+      keep(
+        events
+          .filter((event) => event.kind === SPEC_KIND)
+          .map(parseSpec)
+          .filter((spec): spec is Spec => spec !== null),
+      );
+    },
   };
 };
 
 export const corpus = createCorpus();
+
+onKept((events) => corpus.take(events));

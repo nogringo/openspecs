@@ -4,7 +4,8 @@ const nostr = vi.hoisted(() => ({
   fetchRelayLists: vi.fn(),
   writeRelaysOf: vi.fn(),
   authorRelays: vi.fn(),
-  DEFAULT_RELAYS: ["wss://relay.nmail.li", "wss://shared.example"],
+  SITE_RELAY: "wss://site.example",
+  DEFAULT_RELAYS: ["wss://site.example", "wss://relay.nmail.li", "wss://shared.example"],
   DISCUSSION_RELAYS: ["wss://relay.ditto.pub", "wss://shared.example"],
   INDEXER_RELAYS: ["wss://indexer.example", "wss://shared.example"],
   MAX_RELAYS_PER_AUTHOR: 4,
@@ -266,6 +267,10 @@ describe("announceRelays", () => {
 describe("newKeyRelays", () => {
   it("names no more relays than a reader keeps", () => {
     expect(newKeyRelays().length).toBeLessThanOrEqual(4);
+  });
+
+  it("leaves this site out, since it refuses what the key's other clients would send it", () => {
+    expect(newKeyRelays()).toEqual(["wss://relay.nmail.li", "wss://shared.example"]);
   });
 });
 
