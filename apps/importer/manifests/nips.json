@@ -732,10 +732,6 @@
           "name": "Emoji sets"
         },
         {
-          "kind": 30063,
-          "name": "Release artifact sets"
-        },
-        {
           "kind": 30267,
           "name": "App curation sets"
         },
@@ -1166,6 +1162,39 @@
         {
           "kind": 11,
           "name": "Thread"
+        }
+      ]
+    },
+    {
+      "file": "82.md",
+      "d": "nip-82",
+      "title": "NIP-82: Software Applications",
+      "status": "draft",
+      "summary": "Kind 32267, a software application, with its releases and the files they ship, so a client can find, check and install software published on Nostr.",
+      "kinds": [
+        {
+          "kind": 3063,
+          "name": "Software Asset"
+        },
+        {
+          "kind": 10067,
+          "name": "App catalog relays"
+        },
+        {
+          "kind": 30063,
+          "name": "Software Release"
+        },
+        {
+          "kind": 30267,
+          "name": "App curation sets"
+        },
+        {
+          "kind": 30509,
+          "name": "Identity proof"
+        },
+        {
+          "kind": 32267,
+          "name": "Software Application"
         }
       ]
     },

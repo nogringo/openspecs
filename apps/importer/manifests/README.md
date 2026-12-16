@@ -32,7 +32,9 @@ for "Basic protocol flow description". `NIP-01: Basic protocol flow description`
 that judgement is made and the only place it is written down.
 
 **Kinds come from the tables the repositories maintain**, the event kinds table in the
-NIPs index and the one in the Blossom readme. Only kinds a document actually defines are
+NIPs index and the one in the Blossom readme. The NIPs index dropped its table at
+`adf7c72` in favour of `nostr-protocol/registry-of-kinds`, so the NIPs read it as it
+stood at `8efedb1`, the last commit to carry it. Only kinds a document actually defines are
 listed: NUT-27 carries 30078 because it specifies how that kind is used, and the other
 NUTs carry none.
 
@@ -42,8 +44,8 @@ the document is.
 
 ## Membership
 
-These files are the whole truth about what exists. `nips.json` holds 96 documents where
-the repository has 100 files: `12.md`, `16.md`, `20.md` and `33.md` were folded into
+These files are the whole truth about what exists. `nips.json` holds 97 documents where
+the repository has 101 files: `12.md`, `16.md`, `20.md` and `33.md` were folded into
 NIP-01 and dropped from the index, so they are gone from here too. Files that are not
 specifications, `error_codes.md` and `suppl/` in the NUTs repository among them, are
 absent for the same reason.
